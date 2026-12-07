@@ -1,0 +1,77 @@
+screen 1440x1040 margin=28
+col pad=28 gap=20
+  row h=48 gap=20
+    title "SAN FERNANDES" size=23 f=1
+    text "Meus agendamentos" size=14 w=175
+    button "Ver horários da barbearia" ghost w=240 h=44
+  divider
+  row h=66 gap=20
+    col gap=4
+      title "Escolha o dia e horário" size=30 h=38
+      text "Um passo de cada vez. Sua reserva fica resumida ao lado." size=14 h=24 muted
+    button "Voltar aos serviços" ghost w=200 h=44
+  tabs items="1 Escolher serviço|2 Dia e horário|3 Dados e confirmação" active=2 h=44
+  row h=630 gap=24
+    card f=1.9 pad=24 gap=12
+      row h=44 gap=14
+        title "Dezembro de 2026" size=22 f=1
+        button "Abrir calendário" ghost w=170 h=44
+      row h=86 gap=12
+        card pad=10 gap=8
+          text "Segunda" size=13 h=20 center muted
+          title "07" size=25 h=32 center
+        card pad=10 gap=8
+          text "Terça" size=13 h=20 center
+          title "08" size=25 h=32 center
+        card pad=10 gap=8
+          text "Quarta" size=13 h=20 center muted
+          title "09" size=25 h=32 center
+        card pad=10 gap=8
+          text "Quinta" size=13 h=20 center muted
+          title "10" size=25 h=32 center
+        card pad=10 gap=8
+          text "Sexta" size=13 h=20 center muted
+          title "11" size=25 h=32 center
+        card pad=10 gap=8
+          text "Sábado" size=13 h=20 center muted
+          title "12" size=25 h=32 center
+      text "Horários disponíveis na terça, 8 de dezembro" size=16 h=28
+      text "Manhã" size=14 h=22 muted
+      row h=48 gap=12
+        button "09:00" ghost f=1
+        button "10:00" ghost f=1
+        button "10:30" ghost f=1
+        button "11:00" ghost f=1
+      text "Tarde" size=14 h=22 muted
+      row h=48 gap=12
+        button "13:00" ghost f=1
+        button "13:30" ghost f=1
+        button "14:00" f=1
+        button "14:30" ghost f=1
+      row h=48 gap=12
+        button "15:00" ghost f=1
+        button "16:00" ghost f=1
+        button "17:00" ghost f=1
+        button "18:30" ghost f=1
+      space
+      text "As opções respeitam os horários livres da agenda." size=13 h=24 muted
+    card f=1 pad=24 gap=12
+      title "Sua reserva" size=23 h=34
+      title "Corte de cabelo + barba" size=19 h=32
+      text "70 minutos estimados" size=14 h=24 muted
+      divider
+      text "Dia do atendimento" size=12 h=20 muted
+      title "Terça, 8 de dezembro" size=19 h=28
+      text "Horário escolhido" size=12 h=20 muted
+      title "14h00" size=25 h=36
+      card h=92 pad=14 gap=6
+        title "Possível atraso" size=15 h=22
+        text "O atendimento anterior pode ultrapassar esse horário." size=12 h=36 muted
+      space
+      divider
+      row h=40 gap=12
+        text "Valor combinado" size=14 f=1 muted
+        title "R$ 55,00" size=25 w=130
+      button "Continuar para confirmação" h=46
+      text "Pagamento direto com a barbearia" size=12 h=20 center muted
+  text "Wireframe com dados ilustrativos. As cores interativas seguem o design system da SAN FERNANDES." size=12 h=24 muted

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Escolha seu serviço e reserve um horário na SAN FERNANDES.">
+  <meta name="theme-color" content="#111111">
+  <title>{{ 'Dashboard do barbeiro' if admin else 'Agende seu horário' }} | SAN FERNANDES</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  {% if not admin %}<link rel="preload" href="{{ url_for('static', filename='fonts/space-grotesk.ttf') }}" as="font" type="font/ttf" crossorigin><link rel="preload" href="{{ url_for('static', filename='fonts/manrope.ttf') }}" as="font" type="font/ttf" crossorigin>{% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" type="module"></script>
+</head>
+<body data-page="{{ 'admin' if admin else 'public' }}">
+  <a class="skip" href="#main">Ir para o conteúdo</a>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="SAN FERNANDES, início"><span class="brand-icon" aria-hidden="true">SF</span><span>SAN FERNANDES<small>Barbearia</small></span></a>
+    <nav aria-label="Navegação principal">
+      <a href="{{ '/' if admin else '/admin' }}">{{ 'Ver agendamentos online' if admin else 'Área do barbeiro' }}</a>
+      <button class="quiet" id="account-button" type="button">{{ 'Sair' if admin else 'Meus agendamentos' }}</button>
+    </nav>
+  </header>
+  {% if development %}<div class="test-banner">Ambiente de desenvolvimento. Códigos são simulados; e-mails e WhatsApp não são enviados.</div>{% endif %}
+  <main id="main" class="container">
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    {% if admin %}
+    <section id="admin-login" class="login-panel" hidden>
+      <h1>Sua barbearia, em dia.</h1><p>Entre para acompanhar a agenda e os atendimentos.</p>
+      <form id="admin-login-form"><label for="password">Senha do barbeiro</label><input id="password" name="password" type="password" autocomplete="current-password" required minlength="12"><button class="primary" type="submit">Entrar na agenda</button></form>
+      <p class="muted">No primeiro acesso, configure a senha pelo comando indicado no README do projeto.</p>
+    </section>
+    <section id="admin-workspace" hidden>
+      <aside class="admin-sidebar" aria-label="Menu do barbeiro">
+        <p class="sidebar-label">Seu espaço de trabalho</p>
+        <nav class="dashboard-nav" aria-label="Seções do painel">
+          <a href="#dashboard-overview" class="nav-current">Visão geral</a>
+          <a href="#daily-agenda">Agenda</a>
+          <a href="#attention-panel">Pedidos</a>
+          <button class="quiet" id="customers-button">Clientes</button>
+          <button class="quiet" id="settings-button">Serviços</button>
+        </nav>
+        <div class="sidebar-footer"><strong>SAN FERNANDES</strong><p>O cuidado começa<br>na organização.</p><a href="/">Abrir agendamento online</a></div>
+      </aside>
+      <div class="dashboard-content">
+        <section id="dashboard-overview" aria-labelledby="overview-title">
+          <div class="page-heading"><div><p class="subtle" id="dashboard-date">Painel do barbeiro</p><h1 id="overview-title">Visão geral</h1><p class="muted">Sua agenda organizada. Seus números à vista.</p></div><button class="primary" id="manual-button">Adicionar atendimento</button></div>
+          <div class="finance-toolbar">
+            <div class="period-tabs" role="group" aria-label="Período financeiro">
+              <button type="button" data-period="today" aria-pressed="false">Hoje</button>
+              <button type="button" data-period="week" aria-pressed="false">Semana</button>
+              <button type="button" data-period="month" aria-pressed="true">Mês</button>
+              <button type="button" data-period="custom" aria-pressed="false">Personalizado</button>
+            </div>
+            <form id="period-form" class="date-range"><div><label for="period-from">De</label><input type="date" id="period-from" name="from" required></div><div><label for="period-to">Até</label><input type="date" id="period-to" name="to" required></div><button class="quiet" type="submit">Aplicar</button></form>
+          </div>
+          <div class="summary-grid" id="summary" aria-label="Indicadores financeiros"></div>
+          <div class="charts-grid">
+            <section class="panel revenue-panel" aria-labelledby="revenue-title"><div class="section-heading"><div><h2 id="revenue-title">Recebimentos por dia</h2><p class="muted" id="chart-period">Valores líquidos no período</p></div><span class="chart-legend"><i class="legend-dot blue" aria-hidden="true"></i>Recebido</span></div><p id="chart-status" class="error" role="alert" hidden></p><div id="revenue-chart" class="chart-container" aria-busy="true"><p class="muted">Carregando recebimentos…</p></div><details class="chart-details"><summary>Ver valores do gráfico</summary><div id="revenue-table" class="data-table-wrap"></div></details></section>
+            <section class="panel methods-panel" aria-labelledby="methods-title"><h2 id="methods-title">Como você recebeu</h2><p class="muted">Por forma de pagamento</p><div id="payment-chart" class="payment-chart"></div><div id="payment-methods" class="payment-methods"></div></section>
+          </div>
+        </section>
+        <div class="workspace-grid">
+          <section class="panel agenda-panel" id="daily-agenda" aria-labelledby="agenda-title"><div class="section-heading"><div><h2 id="agenda-title">Agenda do dia</h2><p class="muted">Independente do filtro financeiro</p></div><div><label class="sr-only" for="agenda-date">Dia da agenda</label><input type="date" id="agenda-date" required></div></div>
+            <div class="toolbar"><button class="quiet" id="lunch-button">Liberar 11h30</button><button class="quiet" id="block-button">Bloquear período</button></div>
+            <div id="agenda"></div><div id="blocks"></div>
+          </section>
+          <aside class="side-column"><section class="panel attention-panel" id="attention-panel"><h2>Precisa da sua atenção</h2><div id="requests"></div><div class="future-summary"><span>Previsto em reservas futuras</span><strong id="future-value">R$ 0,00</strong><small>Valores combinados, ainda não são receita recebida.</small></div></section><section class="panel"><h2>Serviços mais feitos</h2><div id="popular-services"></div></section><section class="panel"><h2>Últimas movimentações</h2><p class="muted">Avisos no painel. Envio externo ainda não configurado.</p><div id="notifications"></div></section></aside>
+        </div>
+        <p class="financial-note">Os recebimentos já descontam devoluções. Esses valores não representam lucro.</p>
+      </div>
+    </section>
+    {% else %}
+    <section id="booking-flow" class="booking-flow" aria-label="Agendamento online">
+      <div class="flow-heading"><div><p class="subtle">Agendamento online</p><h1 id="flow-title" tabindex="-1">Escolha seu serviço</h1><p id="flow-description">Preços e duração antes de reservar.</p></div><button type="button" class="quiet" id="hours-button">Ver horários da barbearia</button></div>
+      <nav class="flow-progress" aria-label="Etapas do agendamento"><ol><li><button data-step="1" aria-current="step"><span>1</span>Serviço</button></li><li><button data-step="2" disabled><span>2</span>Dia e horário</button></li><li><button data-step="3" disabled><span>3</span>Confirmação</button></li></ol></nav>
+      <div id="flow-error" class="error" role="alert" hidden></div>
+      <div class="booking-layout">
+        <div class="booking-content">
+          <button type="button" class="flow-back quiet" id="step-back" hidden>Voltar</button>
+          <section id="booking-step-1" class="booking-step" aria-label="Escolher serviço"><div id="services" class="service-list"></div><section class="consultation-group"><div><h2>Serviços sob consulta</h2><p>Combine a disponibilidade e o valor com o barbeiro.</p></div><div id="consult-services" class="consult-actions"></div></section></section>
+          <section id="booking-step-2" class="booking-step" aria-label="Escolher dia e horário" hidden>
+            <div class="date-heading"><h2 id="selected-month">Escolha uma data</h2><details id="date-picker"><summary>Ver calendário</summary><label for="booking-date">Dia do atendimento</label><input type="date" id="booking-date" required></details></div>
+            <div id="quick-days" class="quick-days" role="group" aria-label="Próximos dias de atendimento"></div>
+            <p id="selected-day-label" class="selected-day-label"></p><div id="availability-status" class="availability-status" role="status" aria-live="polite"></div><div id="slots" class="grouped-slots" aria-busy="false"></div>
+            <div id="delay-warning" class="warning" role="status" hidden>Possível atraso: o atendimento anterior pode ultrapassar esse horário. Considere esse tempo ao reservar.</div>
+          </section>
+          <section id="booking-step-3" class="booking-step" aria-label="Dados e confirmação" hidden>
+            <div id="flow-identity"><fieldset class="attendee-choice"><legend>Quem será atendido?</legend><div class="choice-options"><label for="for-me"><input id="for-me" type="radio" name="for_whom" value="me" checked><span>Para mim</span></label><label for="for-other"><input id="for-other" type="radio" name="for_whom" value="other"><span>Outra pessoa</span></label></div></fieldset>
+              <div id="attendee-field" hidden><label for="attendee">Nome de quem será atendido</label><input id="attendee" autocomplete="off" minlength="2" maxlength="120"></div>
+              <form id="identity-form"><div id="signup-fields"><label for="signup-name">Seu nome completo</label><input id="signup-name" name="name" autocomplete="name" required minlength="2" maxlength="120"><label for="signup-phone">Telefone com DDD</label><input id="signup-phone" name="phone" type="tel" autocomplete="tel" required maxlength="30" placeholder="(11) 99999-9999"><label for="signup-email">Seu e-mail</label><input id="signup-email" name="email" type="email" autocomplete="email" required maxlength="254"><p class="muted">Enviaremos um código para confirmar seu acesso.</p></div><div id="signed-in-account" class="signed-in-account" hidden></div><button type="submit" class="sr-only" tabindex="-1">Continuar</button></form>
+            </div>
+            <div id="flow-code-panel" hidden><p class="code-intro">Digite o código enviado para <strong id="code-recipient"></strong>.</p><form id="code-form"><label for="flow-code">Código de confirmação</label><input id="flow-code" name="code" class="otp-input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" minlength="6" maxlength="10" required placeholder="Digite o código"><button type="submit" class="sr-only" tabindex="-1">Confirmar agendamento</button></form><div id="development-code" class="warning" hidden></div><div class="code-actions"><button type="button" class="quiet" id="resend-code">Reenviar código</button><button type="button" class="quiet" id="edit-email">Corrigir e-mail</button></div></div>
+            <div id="final-review" class="final-review"></div>
+          </section>
+        </div>
+        <aside id="flow-footer" class="flow-footer" aria-label="Resumo da reserva"><div class="summary-desktop-only"><p class="step-label">Seu próximo atendimento</p><h2>Sua reserva</h2><p class="muted">Tudo combinado antes de confirmar.</p></div><div class="flow-summary-main"><div><strong id="summary-service">Selecione um serviço</strong><span id="summary-secondary">Seu horário começa por aqui.</span></div><strong id="summary-price">—</strong></div><div id="summary-details" class="summary-desktop-only"></div><button id="flow-next" type="button" class="primary full" disabled>Escolher horário</button><p class="footer-help">Pagamento direto com a barbearia</p></aside>
+      </div>
+      <section id="booking-success" class="booking-success" hidden aria-labelledby="success-title"><span id="success-status" class="status"></span><h2 id="success-title" tabindex="-1">Seu horário está reservado.</h2><div id="success-details"></div><div class="actions"><button type="button" class="primary" data-view-history>Ver meus agendamentos</button><button type="button" class="quiet" data-new-booking>Fazer outro agendamento</button></div></section>
+    </section>
+    <section id="my-section" class="my-section" hidden><div class="section-heading"><div><p class="subtle">Sua conta</p><h1 id="history-title" tabindex="-1">Meus agendamentos</h1></div><button class="primary" id="start-booking-button">Novo agendamento</button></div><div class="account-actions"><button class="quiet" id="preferences-button">Preferências de avisos</button><button class="quiet" id="client-logout-button">Sair da conta</button></div><div id="my-appointments" class="my-list"></div><div id="my-notifications"></div></section>
+    {% endif %}
+  </main>
+  <footer class="site-footer"><span>SAN FERNANDES</span><span>Agendamentos no horário de Brasília.</span></footer>
+  <dialog id="modal" aria-labelledby="modal-title"><div class="modal-heading"><h2 id="modal-title"></h2><button type="button" class="quiet" id="modal-close" aria-label="Fechar janela">Fechar</button></div><div id="modal-content"></div><p id="modal-error" class="error" role="alert" hidden></p></dialog>
+</body>
+</html>

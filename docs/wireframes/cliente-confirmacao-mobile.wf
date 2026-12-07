@@ -1,0 +1,28 @@
+screen 390x900 margin=12
+col pad=16 gap=12
+  row h=44 gap=8
+    title "SAN FERNANDES" size=16 f=1
+    text "Meus agendamentos" size=11 w=126
+  title "Falta só confirmar" size=25 h=34
+  tabs items="1 Serviço|2 Horário|3 Confirmar" active=3 h=44
+  row h=44 gap=12
+    button "Voltar" ghost w=90 h=44
+    text "Revisar dia e horário" size=12 f=1 muted
+  text "Quem será atendido?" size=14 h=22
+  tabs items="Para mim|Outra pessoa" active=1 h=44
+  text "Seu nome completo" size=12 h=18
+  input "João Silva" h=44
+  text "Telefone com DDD" size=12 h=18
+  input "(11) 99999-0000" h=44
+  text "Seu e-mail" size=12 h=18
+  input "joao@example.com" h=44
+  text "Enviaremos um código para confirmar seu acesso." size=12 h=40 muted
+  space
+  divider
+  row h=44 gap=8
+    col gap=2
+      title "Corte + barba" size=15 h=21
+      text "Ter, 08/12 às 14h" size=11 h=17 muted
+    title "R$ 55,00" size=21 w=106
+  button "Receber código por e-mail" h=44
+  text "Revise e confirme na próxima tela." size=11 h=18 center muted

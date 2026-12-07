@@ -1,0 +1,66 @@
+screen 1440x1080 margin=28
+row pad=0 gap=0
+  card w=208 pad=22 gap=18 r=22
+    title "Lucas Barber" size=23 h=38
+    text "Painel do barbeiro" size=13 h=28 muted
+    divider
+    button "Visão geral" h=46
+    text "Agenda" h=40 size=15
+    text "Clientes" h=40 size=15
+    text "Pagamentos" h=40 size=15
+    text "Serviços e preços" h=40 size=15
+    space
+    text "Segunda a sábado" size=12 h=20 muted
+    text "9h às 19h" size=14 h=24
+    button "Ver site" ghost h=44
+  col pad=28 gap=18
+    row h=60 gap=20
+      col gap=4
+        title "Visão geral" size=30 h=36
+        text "Segunda-feira, 7 de dezembro de 2026" size=13 h=20 muted
+      button "Novo atendimento" w=190 h=44
+    row h=44 gap=14
+      tabs items="Hoje|Semana|Mês|Personalizado" active=2 f=1
+      select "01/12/2026 a 07/12/2026" w=268 h=44
+    row h=116 gap=14
+      card pad=18
+        kpi "R$ 2.460" "Recebido no período" size=29 h=76
+      card pad=18
+        kpi "R$ 180" "A receber de serviços feitos" size=29 h=76
+      card pad=18
+        kpi "72" "Atendimentos concluídos" size=29 h=76
+      card pad=18
+        kpi "R$ 34,17" "Média por atendimento pago" size=29 h=76
+    row h=322 gap=18
+      card f=2.4 pad=22 gap=12
+        row h=30
+          title "Recebimentos por dia" size=19 f=1
+          text "Valores em reais" size=12 muted
+        text "Somente valores recebidos, descontadas as devoluções." size=12 h=26 muted
+        row h=174 gap=10
+          col w=34 gap=36
+            text "630" size=10 h=18 muted
+            text "315" size=10 h=18 muted
+            text "0" size=10 h=18 muted
+          bars values="360,300,450,480,630,0,240" labels="01|02|03|04|05|06|07"
+        text "Dezembro de 2026" size=12 h=20 muted
+      card f=1.15 pad=22 gap=12
+        title "Como recebeu" size=19 h=32
+        bars values="1476,615,369" labels="Pix|Dinheiro|Cartão" h=110
+        text "Pix: R$ 1.476 (60%)" size=13 h=22
+        text "Dinheiro: R$ 615 (25%)" size=13 h=22
+        text "Cartão: R$ 369 (15%)" size=13 h=22
+    row h=284 gap=18
+      card f=2.4 pad=22 gap=12
+        row h=30
+          title "Agenda de hoje" size=19 f=1
+          button "Abrir agenda" ghost w=140 h=36
+        text "Próximos atendimentos, independentemente do filtro financeiro." size=12 h=24 muted
+        table cols="Horário|Cliente|Serviço|Status" rows=3 data="13h00,João Silva,Corte,Confirmado|14h00,Pedro Lima,Corte + barba,Aguardando|15h00,Lucas Souza,Social,Confirmado" h=160
+      card f=1.15 pad=22 gap=10
+        title "Precisa da sua atenção" size=18 h=30
+        text "2 reservas aguardam aprovação" size=14 h=42
+        text "1 pedido de cancelamento" size=14 h=40
+        divider
+        kpi "R$ 840" "Previsto nas reservas futuras" size=25 h=75
+    text "Proposta de layout com dados ilustrativos. Recebimentos não representam lucro." size=12 h=24 muted

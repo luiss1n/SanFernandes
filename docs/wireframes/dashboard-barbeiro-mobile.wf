@@ -1,0 +1,53 @@
+screen 390x1730 margin=12
+col pad=16 gap=16
+  row h=46 gap=10
+    title "Lucas Barber" size=21 f=1
+    button "Sair" ghost w=70 h=40
+  title "Visão geral" size=28 h=38
+  text "Dados ilustrativos para validar o layout." size=12 h=22 muted
+  button "Novo atendimento" h=44
+  tabs items="Hoje|Semana|Mês" active=2 h=42
+  select "01/12/2026 a 07/12/2026" h=44
+  row h=109 gap=10
+    card pad=14
+      kpi "R$ 2.460" "Recebido no período" size=24 h=77
+    card pad=14
+      kpi "R$ 180" "A receber" size=24 h=77
+  row h=98 gap=10
+    card pad=14
+      kpi "72" "Concluídos" size=26 h=66
+    card pad=14
+      kpi "R$ 34,17" "Média por pago" size=23 h=66
+  card h=272 pad=18 gap=12
+    title "Recebimentos por dia" size=19 h=28
+    text "Valores em reais, após devoluções." size=12 h=24 muted
+    row h=142 gap=8
+      col w=28 gap=28
+        text "630" size=10 h=18 muted
+        text "315" size=10 h=18 muted
+        text "0" size=10 h=18 muted
+      bars values="360,300,450,480,630,0,240" labels="01|02|03|04|05|06|07"
+    text "Dezembro de 2026" size=11 h=20 muted
+  card h=170 pad=18 gap=10
+    title "Como recebeu" size=18 h=28
+    text "Pix          R$ 1.476          60%" size=13 h=24
+    text "Dinheiro     R$ 615          25%" size=13 h=24
+    text "Cartão        R$ 369          15%" size=13 h=24
+  card h=200 pad=18 gap=10
+    title "Precisa de você" size=18 h=27
+    text "2 reservas para aprovar" size=14 h=28
+    text "1 pedido de cancelamento" size=14 h=28
+    button "Revisar pedidos" ghost h=36
+  card h=268 pad=18 gap=10
+    row h=28
+      title "Agenda de hoje" size=18 f=1
+      text "Ver todos" size=12
+    text "Independe do filtro financeiro." size=12 h=20 muted
+    divider
+    text "13h00   João Silva" size=15 h=27
+    text "Corte de cabelo / Confirmado" size=12 h=22 muted
+    divider
+    text "14h00   Pedro Lima" size=15 h=27
+    text "Corte + barba / Aguardando" size=12 h=22 muted
+  text "Recebimentos não representam lucro." size=11 h=22 muted
+  tabs items="Painel|Agenda|Clientes|Mais" active=1 h=44

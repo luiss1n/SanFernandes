@@ -1,0 +1,29 @@
+screen 390x900 margin=12
+col pad=16 gap=14
+  row h=44 gap=8
+    title "SAN FERNANDES" size=16 f=1
+    text "Meus agendamentos" size=11 w=126
+  title "Confira seu e-mail" size=25 h=34
+  tabs items="1 Serviço|2 Horário|3 Confirmar" active=3 h=44
+  text "Digite o código enviado para joao@example.com." size=14 h=50 muted
+  text "Código de confirmação" size=13 h=20
+  input "Digite o código" h=54
+  row h=44 gap=10
+    button "Reenviar código" ghost f=1
+    button "Corrigir e-mail" ghost f=1
+  card h=180 pad=12 gap=10
+    title "Confira sua reserva" size=17 h=26
+    text "Corte de cabelo + barba" size=15 h=24
+    text "Terça, 08/12/2026 às 14h" size=13 h=22
+    text "70 min estimados / R$ 55,00" size=13 h=22
+    text "Quem será atendido: João Silva" size=12 h=22 muted
+  card h=64 pad=12 gap=4
+    text "Este horário pode ter atraso." size=12 h=18
+    text "Você verá a confirmação após reservar." size=11 h=18 muted
+  space
+  divider
+  row h=36 gap=8
+    text "Valor combinado" size=13 f=1 muted
+    title "R$ 55,00" size=21 w=106
+  button "Confirmar agendamento" h=44
+  text "Pagamento direto com a barbearia" size=11 h=16 center muted

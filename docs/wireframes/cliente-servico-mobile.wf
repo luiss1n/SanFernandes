@@ -1,0 +1,47 @@
+screen 390x900 margin=12
+col pad=16 gap=12
+  row h=44 gap=8
+    title "SAN FERNANDES" size=16 f=1
+    text "Meus agendamentos" size=11 w=126
+  title "Escolha seu serviço" size=25 h=34
+  tabs items="1 Serviço|2 Horário|3 Confirmar" active=1 h=44
+  col h=332 gap=8
+    card h=60 pad=10 gap=2
+      row h=22 gap=8
+        title "Corte de cabelo" size=15 f=1
+        text "R$ 30" size=15 w=58
+      text "60 min" size=11 h=16 muted
+    card h=60 pad=10 gap=2
+      row h=22 gap=8
+        title "Corte + barba" size=15 f=1
+        text "R$ 55" size=15 w=58
+      row h=16 gap=6
+        text "70 min estimados" size=11 f=1 muted
+        text "Selecionado" size=11 w=76
+    card h=60 pad=10 gap=2
+      row h=22 gap=8
+        title "Somente barba" size=15 f=1
+        text "R$ 25" size=15 w=58
+      text "30 min" size=11 h=16 muted
+    card h=60 pad=10 gap=2
+      row h=22 gap=8
+        title "Somente pezinho" size=15 f=1
+        text "R$ 10" size=15 w=58
+      text "15 min" size=11 h=16 muted
+    card h=60 pad=10 gap=2
+      row h=22 gap=8
+        title "Corte social" size=15 f=1
+        text "R$ 20" size=15 w=58
+      text "30 min" size=11 h=16 muted
+  card h=72 pad=12 gap=4
+    title "Serviços sob consulta" size=15 h=22
+    text "Luzes e platinado: conversar no WhatsApp" size=12 h=22
+  space
+  divider
+  row h=44 gap=8
+    col gap=2
+      title "Corte + barba" size=15 h=21
+      text "70 min estimados" size=11 h=17 muted
+    title "R$ 55,00" size=21 w=106
+  button "Escolher horário" h=44
+  text "Pagamento direto com a barbearia" size=11 h=16 center muted

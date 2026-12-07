@@ -1,0 +1,58 @@
+screen 390x900 margin=12
+col pad=16 gap=12
+  row h=44 gap=8
+    title "SAN FERNANDES" size=16 f=1
+    text "Meus agendamentos" size=11 w=126
+  title "Escolha o dia e horário" size=23 h=34
+  tabs items="1 Serviço|2 Horário|3 Confirmar" active=2 h=44
+  row h=44 gap=12
+    button "Voltar" ghost w=90 h=44
+    text "Corte + barba" size=13 f=1 muted
+  row h=44 gap=10
+    title "Dezembro de 2026" size=17 f=1
+    text "Ver calendário" size=11 w=98
+  row h=62 gap=6
+    card pad=4 gap=3
+      text "Seg" size=11 h=16 center muted
+      title "07" size=19 h=27 center
+    card pad=4 gap=3
+      text "Ter" size=11 h=16 center
+      title "08" size=19 h=27 center
+    card pad=4 gap=3
+      text "Qua" size=11 h=16 center muted
+      title "09" size=19 h=27 center
+    card pad=4 gap=3
+      text "Qui" size=11 h=16 center muted
+      title "10" size=19 h=27 center
+    card pad=4 gap=3
+      text "Sex" size=11 h=16 center muted
+      title "11" size=19 h=27 center
+    card pad=4 gap=3
+      text "Sáb" size=11 h=16 center muted
+      title "12" size=19 h=27 center
+  text "Manhã" size=13 h=20
+  row h=44 gap=8
+    button "09:00" ghost f=1
+    button "10:00" ghost f=1
+    button "10:30" ghost f=1
+  text "Tarde" size=13 h=20
+  row h=44 gap=8
+    button "13:00" ghost f=1
+    button "13:30" ghost f=1
+    button "14:00" f=1
+  row h=44 gap=8
+    button "14:30" ghost f=1
+    button "15:00" ghost f=1
+    button "16:00" ghost f=1
+  card h=60 pad=10 gap=4
+    text "Pode haver atraso às 14h." size=12 h=20
+    text "O barbeiro acompanha a previsão." size=11 h=16 muted
+  space
+  divider
+  row h=44 gap=8
+    col gap=2
+      title "Corte + barba" size=15 h=21
+      text "Ter, 08/12 às 14h" size=11 h=17 muted
+    title "R$ 55,00" size=21 w=106
+  button "Continuar" h=44
+  text "Pagamento direto com a barbearia" size=11 h=16 center muted
