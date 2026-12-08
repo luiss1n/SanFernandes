@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f6f4">
+  <meta name="description" content="Agende seu atendimento na SAN FERNANDES. Escolha o serviço, encontre seu horário e confirme sua reserva.">
+  <title>SAN FERNANDES · Agendamento</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+</head>
+<body>
+  <a class="skip" href="#main">Pular para o conteúdo</a>
+  <header class="header">
+    <a href="#agendar" class="brand" aria-label="SAN FERNANDES, início"><span class="brand-symbol" aria-hidden="true">SF<span>―</span></span><span>SAN FERNANDES<small>BARBEARIA</small></span></a>
+    <nav class="desktop-nav" aria-label="Navegação principal"><a href="#agendar">Agendar</a><a href="#horarios">Meus horários</a><a href="#conta">Minha conta</a></nav>
+    <span class="header-note">Seu estilo. Seu horário.</span>
+  </header>
+  <main id="main" tabindex="-1"><p class="initial-loading" role="status">Abrindo a agenda…</p></main>
+  <nav class="glass-nav" aria-label="Navegação no celular" style="--tab-index:0">
+    <span class="glass-lens" aria-hidden="true"></span>
+    <a href="#agendar" data-tab="agendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v4m8-4v4M4 10h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M9 15h6m-3-3v6"/></svg><span>Agendar</span></a>
+    <a href="#horarios" data-tab="horarios"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Meus horários</span></a>
+    <a href="#conta" data-tab="conta"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg><span>Conta</span></a>
+  </nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>

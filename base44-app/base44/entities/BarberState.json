@@ -1,0 +1,10 @@
+{
+  "name": "BarberState",
+  "type": "object",
+  "properties": {
+    "revision": { "type": "integer", "minimum": 0 },
+    "payload": { "type": "object" }
+  },
+  "required": ["revision", "payload"],
+  "rls": { "create": false, "read": false, "update": false, "delete": false }
+}

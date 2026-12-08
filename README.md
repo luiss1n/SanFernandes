@@ -1,8 +1,12 @@
 # SAN FERNANDES
 
+**Para abrir este repositório no Base44:** siga [BASE44_INICIO.md](BASE44_INICIO.md). Ele contém o caminho pelo navegador e o texto pronto para colar no chat do Base Code. Os comandos Node.js na raiz apontam para a versão `base44-app/`; as instruções Flask abaixo continuam disponíveis para a instalação original.
+
 Sistema web de agendamento e gestão para uma barbearia com um profissional. O cliente escolhe serviço, dia e horário; o barbeiro acompanha reservas, atendimentos e pagamentos em um painel financeiro.
 
 O projeto está em desenvolvimento. É possível executá-lo localmente sem contratar serviços externos, usando SQLite e códigos de acesso simulados. Hospedagem pública e domínio próprio serão preparados posteriormente.
+
+A adaptação independente para o Base44 está em [base44-app/](base44-app/README.md), com agendamento mobile e tab bar inspirada no Liquid Glass. Ela tem execução e configuração próprias; a instalação Flask descrita abaixo continua preservada. A publicação e as integrações reais do Base44 ainda precisam de validação.
 
 ## Funcionalidades
 

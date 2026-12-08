@@ -1,0 +1,261 @@
+export class RuleError extends Error {
+  constructor(message, status = 409) { super(message); this.status = status; }
+}
+const fail = (message, status) => { throw new RuleError(message, status); };
+const ACTIVE = ['confirmed', 'pending'];
+export const dayOf = value => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+const timeOf = value => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
+const uid = () => crypto.randomUUID();
+function text(value, label, min = 2, max = 120) {
+  if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max) fail(`Informe ${label}.`, 400);
+  return value.trim();
+}
+function int(value, min = 0, max = 10000000) {
+  if (!Number.isSafeInteger(value) || value < min || value > max) fail('Informe um valor válido.', 400);
+  return value;
+}
+function phone(value) {
+  const digits = typeof value === 'string' ? value.replace(/\D/g, '') : '';
+  const local = digits.startsWith('55') && digits.length > 11 ? digits.slice(2) : digits;
+  if (!/^[1-9]{2}\d{8,9}$/.test(local)) fail('Informe o telefone com DDD.', 400);
+  return `+55${local}`;
+}
+function date(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(`${value}T12:00:00Z`)) || new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) !== value) fail('Escolha uma data válida.', 400);
+  return value;
+}
+function instant(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(Date.parse(value))) fail('Escolha um horário válido.', 400);
+  date(value.slice(0, 10));
+  return new Date(value).toISOString();
+}
+function horizon(now) {
+  const [y, m, d] = dayOf(now).split('-').map(Number);
+  const last = new Date(Date.UTC(y, m + 2, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m + 1, Math.min(d, last))).toISOString().slice(0, 10);
+}
+export function seed() {
+  return {
+    services: [
+      [1, 'Corte de cabelo', 3000, 60, 60], [2, 'Corte de cabelo + barba', 5500, 60, 70],
+      [3, 'Somente barba', 2500, 30, 30], [4, 'Somente pezinho', 1000, 15, 15],
+      [5, 'Corte social', 2000, 30, 30], [6, 'Luzes', null, null, null], [7, 'Platinado', null, null, null],
+    ].map(([id, name, price_cents, reserved_minutes, expected_minutes]) => ({ id, name, price_cents, reserved_minutes, expected_minutes, consultation: reserved_minutes === null, active: true })),
+    customers: [], appointments: [], payments: [], requests: [], blocks: [], lunch: [], audit: [], notices: [],
+  };
+}
+function checkSlot(s, start, minutes, now, manual = false, exclude) {
+  const day = dayOf(start), t = timeOf(start), n = new Date(start);
+  if (n <= now) fail('Esse horário já passou. Escolha outro horário.');
+  if (!manual && day > horizon(now)) fail('Reservas online estão disponíveis para os próximos dois meses.');
+  if (new Date(`${day}T12:00:00Z`).getUTCDay() === 0 || !/^\d{2}:(00|30)$/.test(t) || n.getUTCSeconds() || n.getUTCMilliseconds() || t < '09:00' || t > '18:30') fail('Escolha um horário da grade, de segunda a sábado, das 9h às 18h30.');
+  if (t >= '11:30' && t < '13:00' && !(s.lunch.includes(day) && t === '11:30')) fail('Esse horário está reservado para o almoço.');
+  const end = new Date(n.getTime() + minutes * 60000).toISOString();
+  for (const a of s.appointments) {
+    if (a.id === exclude || !ACTIVE.includes(a.status) || dayOf(a.start) !== day || a.start >= end || a.end <= start) continue;
+    const [early, late] = [timeOf(a.start), t].sort();
+    if (early < '11:30' && late >= '13:00') continue;
+    fail('Esse horário acabou de ser ocupado. Escolha outro horário.');
+  }
+  if (s.blocks.some(b => b.start < end && b.end > start)) fail('Esse horário está bloqueado pelo barbeiro.');
+  return end;
+}
+function warning(s, start, exclude) {
+  let end = 0;
+  for (const a of s.appointments.filter(a => ACTIVE.includes(a.status) && a.id !== exclude && dayOf(a.start) === dayOf(start) && a.start < start).sort((a, b) => a.start.localeCompare(b.start))) {
+    end = Math.max(end, Date.parse(a.start)) + (a.expected_minutes + a.delay_minutes) * 60000;
+  }
+  return end > Date.parse(start);
+}
+const paid = (s, id) => s.payments.filter(p => p.appointment_id === id).reduce((sum, p) => sum + p.amount, 0);
+const visible = (s, a, now) => ({ ...a, status: a.status === 'pending' && Date.parse(a.start) <= now.getTime() ? 'confirmed' : a.status, paid_cents: paid(s, a.id), change_pending: s.requests.some(r => r.appointment_id === a.id && r.status === 'pending') });
+function futureCount(s, number, now, exclude) {
+  return s.appointments.filter(a => a.phone === number && a.id !== exclude && ACTIVE.includes(a.status) && Date.parse(a.start) > now.getTime()).length;
+}
+function event(s, user, action, entity, now) {
+  s.audit.push({ id: uid(), actor: user.id, action, entity, at: now.toISOString() });
+}
+function notify(s, a, message, now) {
+  s.notices.push({ id: uid(), customer_id: a.customer_id, message, at: now.toISOString(), delivery_status: 'panel_only' });
+}
+function change(s, a, action, start, now, admin) {
+  if (!['cancel', 'reschedule'].includes(action)) fail('Ação inválida.', 400);
+  if (a.status === 'cancelled') fail('Esse agendamento já foi cancelado.');
+  let target, end, others;
+  if (action === 'reschedule') {
+    target = instant(start);
+    others = futureCount(s, a.phone, now, a.id);
+    if (!admin && others >= 2) fail('Você já tem dois agendamentos futuros. Cancele um antes de remarcar.');
+    end = checkSlot(s, target, (Date.parse(a.end) - Date.parse(a.start)) / 60000, now, admin, a.id);
+  }
+  if (!admin && (['completed', 'no_show'].includes(a.status) || s.payments.some(p => p.appointment_id === a.id))) {
+    if (s.requests.some(r => r.appointment_id === a.id && r.status === 'pending')) fail('Já existe um pedido aguardando o barbeiro.');
+    s.requests.push({ id: uid(), appointment_id: a.id, revision: a.revision, action, start: target || null, status: 'pending' });
+    return true;
+  }
+  if (action === 'cancel') a.status = 'cancelled';
+  else {
+    if (Date.parse(a.start) <= now.getTime() && !admin) a.status = others ? 'pending' : 'confirmed';
+    if (['completed', 'no_show'].includes(a.status)) a.status = 'confirmed';
+    a.start = target; a.end = end; a.delay_minutes = 0; a.scheduled_at = now.toISOString();
+  }
+  a.revision++;
+  notify(s, a, action === 'cancel' ? 'Seu agendamento foi cancelado.' : 'Seu agendamento foi remarcado.', now);
+  return false;
+}
+
+export function dispatch(s, user, action, data = {}, now = new Date()) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) fail('Dados inválidos.', 400);
+  const result = value => ({ result: value, write: false });
+  const changed = value => ({ result: value, write: true });
+  const admin = user?.role === 'admin';
+  const customer = s.customers.find(c => c.id === user?.id);
+  const requireLogin = () => { if (!user?.id) fail('Você precisa entrar na conta para continuar.', 401); };
+  const requireAdmin = () => { requireLogin(); if (!admin) fail('Acesso exclusivo do barbeiro.', 403); };
+  const requireCustomer = () => { requireLogin(); if (!customer) fail('Complete seu nome e telefone para reservar.', 422); return customer; };
+  const appointment = id => { const a = s.appointments.find(a => a.id === id); if (!a || (!admin && a.customer_id !== user?.id)) fail('Agendamento não encontrado.', 404); return a; };
+
+  if (action === 'session') return result({ user: user ? { id: user.id, email: user.email, name: user.full_name, admin } : null, customer: customer || null, today: dayOf(now), horizon: horizon(now) });
+  if (action === 'services') return result({ services: s.services.filter(x => x.active) });
+  if (action === 'availability') {
+    const day = date(data.date);
+    const service = s.services.find(x => x.id === data.service_id && x.active);
+    if (!service) fail('Escolha um serviço disponível.', 404);
+    const original = data.exclude ? appointment(data.exclude) : null;
+    const duration = original ? (Date.parse(original.end) - Date.parse(original.start)) / 60000 : service.reserved_minutes;
+    const slots = [];
+    if (!service.consultation) for (let i = 0; i < 20; i++) {
+      const t = `${String(9 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
+      const start = instant(`${day}T${t}:00-03:00`);
+      try { checkSlot(s, start, duration, now, false, original?.id); slots.push({ start, time: t, warning: warning(s, start, original?.id) }); }
+      catch (e) { if (!(e instanceof RuleError)) throw e; }
+    }
+    return result({ slots });
+  }
+  if (action.startsWith('admin') || ['service', 'payment', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'backup'].includes(action)) requireAdmin();
+  if (action === 'profile') {
+    requireLogin();
+    const name = text(data.name, 'seu nome'), number = phone(data.phone);
+    if (typeof data.price_notices !== 'boolean') fail('Informe a preferência de avisos.', 400);
+    if (customer && customer.phone !== number) fail('Para trocar o telefone, entre em contato com o barbeiro.');
+    if (customer) Object.assign(customer, { name, price_notices: data.price_notices });
+    else s.customers.push({ id: user.id, name, phone: number, email: user.email, blocked: false, price_notices: data.price_notices });
+    event(s, user, action, user.id, now);
+    return changed({ message: 'Dados salvos.' });
+  }
+  if (action === 'history') {
+    requireLogin();
+    return result({ appointments: s.appointments.filter(a => a.customer_id === user.id).sort((a, b) => b.start.localeCompare(a.start)).map(a => visible(s, a, now)), notifications: s.notices.filter(n => n.customer_id === user.id).slice(-30).reverse() });
+  }
+  if (action === 'reserve' || action === 'adminReserve') {
+    const manual = action === 'adminReserve';
+    const c = manual ? null : requireCustomer();
+    if (c?.blocked) fail('Entre em contato com o barbeiro para agendar.', 403);
+    const key = text(data.request_key, 'a identificação da reserva', 8, 100);
+    const start = instant(data.start);
+    const service = s.services.find(x => x.id === data.service_id && x.active);
+    if (!service || (service.consultation && !manual)) fail('Esse serviço precisa de consulta com o barbeiro.', 400);
+    const attendee = text(data.attendee || c?.name, 'o nome de quem será atendido');
+    const number = c?.phone || phone(data.phone);
+    const existing = s.appointments.find(a => a.request_key === key && a.created_by === user.id);
+    if (existing) {
+      if (existing.service_id !== service.id || existing.start !== start || existing.attendee !== attendee || existing.phone !== number) fail('Essa identificação já foi usada. Inicie uma nova reserva.');
+      return result({ appointment: visible(s, existing, now) });
+    }
+    const count = futureCount(s, number, now);
+    if (!manual && count >= 2) fail('Você já tem dois agendamentos futuros. Cancele ou remarque um deles.');
+    const minutes = service.consultation ? int(data.duration, 15, 480) : service.reserved_minutes;
+    const end = checkSlot(s, start, minutes, now, manual);
+    const a = { id: uid(), customer_id: c?.id || null, created_by: user.id, phone: number, attendee, service_id: service.id, service_name: service.name, start, end, expected_minutes: service.consultation ? minutes : service.expected_minutes, delay_minutes: 0, price_cents: service.consultation ? int(data.price_cents) : service.price_cents, status: !manual && count ? 'pending' : 'confirmed', origin: manual ? 'manual' : 'online', revision: 0, request_key: key, scheduled_at: now.toISOString() };
+    s.appointments.push(a); event(s, user, action, a.id, now); notify(s, a, 'Agendamento registrado. Consulte os detalhes em Meus horários.', now);
+    return changed({ appointment: visible(s, a, now) });
+  }
+  if (action === 'change' || action === 'adminChange') {
+    requireLogin(); const a = appointment(data.id);
+    if (action === 'change' || ['cancel', 'reschedule'].includes(data.action)) {
+      const requested = change(s, a, data.action, data.start, now, action === 'adminChange');
+      event(s, user, requested ? 'requestChange' : data.action, a.id, now);
+      return changed({ appointment: visible(s, a, now), requested, message: requested ? 'Pedido enviado ao barbeiro.' : 'Agendamento atualizado.' });
+    }
+    const current = visible(s, a, now).status;
+    if (['approve', 'refuse'].includes(data.action)) {
+      if (current !== 'pending') fail('Essa reserva não está aguardando aprovação.');
+      a.status = data.action === 'approve' ? 'confirmed' : 'cancelled';
+    } else if (['complete', 'no_show'].includes(data.action)) {
+      if (!ACTIVE.includes(current)) fail('Esse atendimento não está ativo.');
+      a.status = data.action === 'complete' ? 'completed' : 'no_show';
+    } else if (data.action === 'delay') a.delay_minutes = int(data.minutes, 0, 240);
+    else if (data.action === 'price') a.price_cents = int(data.price_cents);
+    else fail('Ação inválida.', 400);
+    a.revision++; event(s, user, data.action, a.id, now);
+    return changed({ appointment: visible(s, a, now) });
+  }
+  if (action === 'payment') {
+    const a = appointment(data.id), amount = int(data.amount, -10000000), reason = typeof data.reason === 'string' ? data.reason.trim() : '';
+    const key = text(data.request_key, 'a identificação do pagamento', 8, 100);
+    if (!amount || !['pix', 'cash', 'card'].includes(data.method) || reason.length > 200) fail('Informe valor e forma de pagamento válidos.', 400);
+    const existing = s.payments.find(p => p.request_key === key);
+    if (existing) {
+      if (existing.appointment_id !== a.id || existing.amount !== amount || existing.method !== data.method || existing.reason !== reason) fail('Identificação já usada em outro movimento.');
+      return result({ message: 'Movimento já registrado.' });
+    }
+    if (amount < 0 && (!reason || paid(s, a.id) + amount < 0)) fail('Informe o motivo e limite a devolução ao valor recebido.');
+    s.payments.push({ id: uid(), appointment_id: a.id, amount, method: data.method, reason, request_key: key, received_at: now.toISOString() });
+    a.revision++; event(s, user, action, a.id, now);
+    return changed({ message: 'Movimento registrado.' });
+  }
+  if (action === 'adminAgenda') {
+    const day = date(data.date);
+    const appointments = s.appointments.filter(a => dayOf(a.start) === day).sort((a, b) => a.start.localeCompare(b.start)).map(a => visible(s, a, now));
+    const payments = s.payments.filter(p => dayOf(p.received_at) === day);
+    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), customers: s.customers, services: s.services });
+  }
+  if (action === 'decide') {
+    const r = s.requests.find(r => r.id === data.id && r.status === 'pending');
+    if (!r || typeof data.approve !== 'boolean') fail('Pedido não encontrado ou decisão inválida.', 404);
+    const a = appointment(r.appointment_id);
+    if (data.approve) {
+      if (r.revision !== a.revision) fail('O atendimento mudou. Recuse o pedido antigo e revise a situação.');
+      change(s, a, r.action, r.start, now, true);
+    }
+    r.status = data.approve ? 'approved' : 'refused'; event(s, user, action, r.id, now);
+    notify(s, a, data.approve ? 'Seu pedido de alteração foi aprovado.' : 'Seu pedido de alteração foi recusado. Entre em contato com o barbeiro.', now);
+    return changed({ message: 'Pedido resolvido.' });
+  }
+  if (action === 'block') {
+    const start = instant(data.start), end = instant(data.end), reason = text(data.reason, 'o motivo');
+    if (end <= start) fail('O fim do bloqueio deve ser depois do início.', 400);
+    if (s.appointments.some(a => ACTIVE.includes(a.status) && a.start < end && a.end > start)) fail('Resolva os agendamentos desse período antes de bloquear.');
+    s.blocks.push({ id: uid(), start, end, reason }); event(s, user, action, start, now);
+    return changed({ message: 'Período bloqueado.' });
+  }
+  if (action === 'unblock') {
+    if (!s.blocks.some(b => b.id === data.id)) fail('Bloqueio não encontrado.', 404);
+    s.blocks = s.blocks.filter(b => b.id !== data.id); event(s, user, action, data.id, now);
+    return changed({ message: 'Horário liberado.' });
+  }
+  if (action === 'lunch') {
+    const day = date(data.date);
+    if (typeof data.unlocked !== 'boolean') fail('Informe se deseja liberar o almoço.', 400);
+    if (!data.unlocked && s.appointments.some(a => ACTIVE.includes(a.status) && dayOf(a.start) === day && timeOf(a.start) === '11:30')) fail('Resolva o agendamento das 11h30 antes de bloquear.');
+    s.lunch = s.lunch.filter(d => d !== day); if (data.unlocked) s.lunch.push(day);
+    event(s, user, action, day, now); return changed({ message: 'Almoço atualizado.' });
+  }
+  if (action === 'service') {
+    const service = s.services.find(x => x.id === data.id && !x.consultation);
+    if (!service) fail('Serviço não encontrado.', 404);
+    const previousPrice = service.price_cents;
+    Object.assign(service, { price_cents: int(data.price_cents), reserved_minutes: int(data.reserved_minutes, 5, 480), expected_minutes: int(data.expected_minutes, 5, 480) });
+    if (previousPrice !== service.price_cents) for (const c of s.customers.filter(c => c.price_notices)) {
+      notify(s, { customer_id: c.id }, `O preço de ${service.name} foi atualizado. Reservas já feitas mantêm o valor combinado.`, now);
+    }
+    event(s, user, action, data.id, now); return changed({ message: 'Serviço atualizado. Reservas existentes mantêm preço e duração.' });
+  }
+  if (action === 'customerBlock') {
+    const c = s.customers.find(c => c.id === data.id);
+    if (!c || typeof data.blocked !== 'boolean') fail('Cadastro inválido.', 400);
+    c.blocked = data.blocked; event(s, user, action, data.id, now); return changed({ message: 'Cadastro atualizado.' });
+  }
+  if (action === 'backup') return result({ version: 1, exported_at: now.toISOString(), payload: s });
+  fail('Ação não encontrada.', 404);
+}

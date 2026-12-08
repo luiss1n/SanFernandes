@@ -1,0 +1,31 @@
+export const h = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const money = value => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format((value || 0) / 100);
+export const dayLabel = value => new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' }).format(new Date(`${value}T12:00:00Z`));
+export const timeLabel = value => new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(new Date(value));
+export const statusLabel = { confirmed: 'Confirmado', pending: 'Aguardando aprovação', cancelled: 'Cancelado', completed: 'Concluído', no_show: 'Falta registrada' };
+export const icons = {
+  arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  back: '<path d="m15 6-6 6 6 6"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+};
+export const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.scissors}</svg>`;
+let timer;
+export function toast(message) { const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('visible'); clearTimeout(timer); timer = setTimeout(() => el.classList.remove('visible'), 5000); }
+export function modal(title, body, onSubmit) {
+  const dialog = document.querySelector('#dialog'), opener = document.activeElement;
+  dialog.innerHTML = `<form><div class="dialog-heading"><h2 id="dialog-title">${h(title)}</h2><button type="button" data-close aria-label="Fechar">×</button></div>${body}<p class="error" role="alert" id="dialog-error"></p></form>`;
+  dialog.querySelector('[data-close]').onclick = () => dialog.close();
+  dialog.onclose = () => { if (opener?.isConnected) opener.focus(); };
+  dialog.querySelector('form').onsubmit = async e => {
+    e.preventDefault(); const button = e.submitter; if (!button || button.disabled) return;
+    button.disabled = true; button.setAttribute('aria-busy', 'true');
+    try { await onSubmit(new FormData(e.target)); dialog.close(); }
+    catch (error) { dialog.querySelector('#dialog-error').textContent = error.message; }
+    finally { if (button.isConnected) { button.disabled = false; button.setAttribute('aria-busy', 'false'); } }
+  };
+  dialog.showModal();
+}

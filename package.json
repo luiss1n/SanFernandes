@@ -1,0 +1,16 @@
+{
+  "name": "san-fernandes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Entrada do repositório para a aplicação web SAN FERNANDES no Base44",
+  "engines": { "node": ">=20.19.0" },
+  "scripts": {
+    "postinstall": "npm --prefix base44-app ci --allow-remote=all",
+    "dev": "npm --prefix base44-app run dev -- --host 0.0.0.0",
+    "build": "npm --prefix base44-app run build",
+    "test": "npm --prefix base44-app test",
+    "preview": "npm --prefix base44-app run preview -- --host 0.0.0.0",
+    "qa": "npm --prefix base44-app run qa",
+    "test:browser": "npm --prefix base44-app run test:browser"
+  }
+}

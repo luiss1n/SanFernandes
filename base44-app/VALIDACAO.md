@@ -1,0 +1,55 @@
+# Validação local — 08/12/2026
+
+## Resultado observado
+
+- `node --test tests/domain.test.js`: 10 testes passaram, 0 falhas.
+- Suíte original `.venv/bin/python -m unittest discover -s tests -q`: 41 testes passaram, 0 falhas. A instalação Flask foi preservada.
+- `vite build`: passou. JavaScript principal de aproximadamente 79,6 KB, 25,4 KB com gzip; CSS de 23,6 KB, 5,7 KB com gzip. Fontes locais são arquivos separados.
+- Bundle de sintaxe da função TypeScript com esbuild, deixando os módulos `npm:` e `base44:` externos: passou. Isso verifica a sintaxe e os imports locais, não a execução do runtime hospedado.
+- `git diff HEAD --check`: passou após normalizar apenas espaços finais e quebras de linha das cópias das licenças.
+- Busca no `dist/` por `qaLogin`, `qaReset`, `/qa/api` e pelo aviso de ambiente de teste: sem ocorrências. A simulação não integra o build de produção.
+
+## Navegador
+
+O teste `tests/browser.cjs` passou em Google Chrome headless, usando servidor de QA isolado com dados fictícios e o mesmo domínio de regras do backend.
+
+Cobertura executada:
+
+- Recuperação de falha temporária ao abrir a agenda.
+- Catálogo com os preços existentes e navegação mobile.
+- Tab bar por toque, arraste, setas, Home e Enter depois de gesto cancelado.
+- Rodapé de confirmação sem sobreposição com a tab bar.
+- Atualização de horários com rede lenta, impedindo avanço durante a revalidação.
+- Login simulado exclusivamente no QA, com seleção preservada.
+- Reserva para outra pessoa, conflito real com outra sessão e recuperação sem apagar os dados.
+- Confirmação, download de calendário `.ics`, remarcação e cancelamento.
+- Conta administrativa, conclusão e registro de pagamento.
+- Ausência de overflow da página em 375, 768 e 1280 px.
+- Preferência de movimento reduzido e ausência de erros JavaScript na execução.
+
+Capturas locais: `/tmp/san-fernandes-base44-qa/`. O aviso amarelo nas imagens identifica o QA, não faz parte do aplicativo publicado. Capturas não comprovam fluidez em dispositivo físico.
+
+## Revisão e correções
+
+A inspeção independente identificou problemas de cancelamento de gesto/teclado, avanço durante revalidação, respostas antigas do histórico e ausência dos avisos de preço prometidos na preferência. Foram corrigidos, com reprodução antes da correção quando aplicável. A inspeção final da árvore atual não apontou outro defeito concreto impeditivo para a entrega local.
+
+Code review: skipped (ce-code-review unavailable) — o pipeline formal foi interrompido pelo limite de uso, sem receipt completo. A revisão manual independente foi concluída na retomada; ela não substitui um receipt formal nem testes remotos.
+
+Não há lint ou typecheck completos configurados para esta versão. O build e os testes não devem ser apresentados como uma auditoria integral de segurança ou acessibilidade.
+
+## Pendências antes do uso real
+
+1. Criar/vincular o aplicativo e autenticar a conta no CLI do Base44. Não houve publicação ou alteração em dados remotos nesta entrega.
+2. Configurar login e conta administrativa, executar setup e definir `BARBER_STATE_ID`.
+3. Validar login, escopo das contas, negação do CRUD direto na entidade e atualização concorrente atômica na plataforma real. O teste local de CAS não comprova o comportamento do serviço remoto.
+4. Medir capacidade e latência do snapshot com volume representativo. Particionar antes de ampliar unidades ou histórico; não existe manutenção automática de histórico nesta entrega.
+5. Ensaiar backup/restauração em instalação separada, antes de migrar dados reais. Nenhum banco, senha ou conta do Flask foi migrado.
+6. Verificar Safari e iPhone/Android físicos, inclusive teclado virtual, safe areas, brilho/contraste e gesto de arraste.
+
+Os comandos preparados e os limites funcionais estão em [README.md](README.md).
+
+## Preparação para importação do repositório — 08/12/2026
+
+A raiz recebeu `package.json`, lockfile e `.nvmrc` para o Base Code identificar a aplicação web e delegar para `base44-app/`. Foram executados pela raiz `npm ci`, `npm test` (10 testes) e `npm run build`, com sucesso. `npm run dev -- --port 5174` iniciou o Vite com `--host 0.0.0.0`. `BASE44_INICIO.md` contém o texto de continuidade para o chat do Base Code e as configurações reais ainda necessárias.
+
+O `npm audit` da instalação reportou 9 alertas (8 altos e 1 baixo), originados nas cadeias `@base44/sdk -> socket.io-client -> engine.io-client -> ws` e `base44 -> miniflare/esbuild`, incluindo `sharp` e `undici`. O relatório considera dependências transitivas e de ferramentas; não houve análise completa de explorabilidade nem implantação. A sugestão automática envolve rebaixar o SDK/CLI, portanto não foi aplicado `npm audit fix --force`. A resolução compatível desses alertas continua pendente antes de declarar a instalação pronta para produção.

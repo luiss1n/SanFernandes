@@ -1,0 +1,13 @@
+{
+  "name": "san-fernandes",
+  "description": "Agendamento e gestão SAN FERNANDES",
+  "visibility": "public",
+  "entitiesDir": "./entities",
+  "functionsDir": "./functions",
+  "site": {
+    "outputDirectory": "./dist",
+    "buildCommand": "npm run build",
+    "installCommand": "npm ci",
+    "serveCommand": "npm run dev"
+  }
+}
