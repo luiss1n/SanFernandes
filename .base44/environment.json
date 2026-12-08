@@ -1,0 +1,19 @@
+{
+  "previewPort": 3000,
+  "healthPath": "/",
+  "startCommand": "docker compose -f docker-compose.base44.yml up -d",
+  "secrets": [
+    {
+      "name": "VITE_BASE44_APP_ID",
+      "description": "ID público do aplicativo Base44 (não é token) que a interface usa para falar com o backend. Sem ele a SPA mostra o estado de configuração pendente.",
+      "requiredAtBoot": false,
+      "generatedForDevelopment": false
+    },
+    {
+      "name": "BARBER_STATE_ID",
+      "description": "ID do registro BarberState retornado por scripts/setup.ts. É lido pelo backend hospedado via `base44 secrets set`, não por este ambiente.",
+      "requiredAtBoot": false,
+      "generatedForDevelopment": false
+    }
+  ]
+}
