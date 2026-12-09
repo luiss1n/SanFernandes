@@ -2,6 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.64';
 import { secrets } from 'base44:runtime';
 import { execute } from '../../shared/store.js';
 import { RuleError, seed } from '../../shared/domain.js';
+import { enforceAccess } from '../../shared/access.js';
 
 export default async function (req: Request): Promise<Response> {
   try {
@@ -10,14 +11,16 @@ export default async function (req: Request): Promise<Response> {
     if (raw.length > 16000) return Response.json({ error: 'Solicitação muito grande.' }, { status: 413 });
     const { action, data = {} } = JSON.parse(raw);
     const client = createClientFromRequest(req);
+    const accessMode = secrets.get('ACCESS_MODE');
     let user = null;
     // Apenas consultas públicas dispensam autenticação. Falha de auth não autoriza mutações.
-    if (!['services', 'availability'].includes(action) || data.exclude) {
+    if (accessMode !== 'public' || !['services', 'availability'].includes(action) || data.exclude) {
       try { user = await client.auth.me(); }
       catch (error) {
         if (error?.status !== 401 && error?.response?.status !== 401) throw error;
       }
     }
+    enforceAccess(user, accessMode, secrets.get('OWNER_USER_ID'));
     const entities = client.asServiceRole.entities.BarberState;
     const stateId = secrets.get('BARBER_STATE_ID');
     if (action === 'setup') {
