@@ -5,7 +5,8 @@ const qa = import.meta.env.DEV && import.meta.env.MODE === 'qa';
 function getClient() {
   const appId = import.meta.env.VITE_BASE44_APP_ID;
   if (!appId) throw new Error('A agenda ainda está sendo preparada. Tente novamente mais tarde.');
-  return client ||= createClient({ appId, requiresAuth: false, analytics: { enabled: false } });
+  const appBaseUrl = import.meta.env.VITE_BASE44_APP_BASE_URL || location.origin;
+  return client ||= createClient({ appId, appBaseUrl, requiresAuth: false, analytics: { enabled: false } });
 }
 export async function api(action, data = {}) {
   try {
