@@ -206,9 +206,12 @@ async function init() {
     if (!booking.date || booking.date < session.today || booking.date > session.horizon) { booking.date = session.today; booking.start = ''; }
     if (booking.service && !service()) { booking.service = null; booking.start = ''; }
     if (booking.service && booking.start) step = 3;
+    document.body.classList.remove('access-locked');
     render(); if (route() === 'horarios') await loadHistory();
   } catch (e) {
-    main.innerHTML = `<div class="startup-error">${pageTitle('SAN FERNANDES', 'Vamos tentar de novo?', 'Não conseguimos abrir a agenda agora.')}${errorBox(e.message)}<div class="actions"><button class="button" id="retry">Tentar novamente</button><button class="button secondary" id="startup-login">Entrar na conta</button></div></div>`;
+    const restricted = [401, 403].includes(e.status);
+    document.body.classList.toggle('access-locked', restricted);
+    main.innerHTML = `<div class="startup-error">${pageTitle('SAN FERNANDES', restricted ? 'Acesso restrito.' : 'Vamos tentar de novo?', restricted ? 'Esta versão de testes está disponível apenas para a conta autorizada.' : 'Não conseguimos abrir a agenda agora.')}${errorBox(e.message)}<div class="actions"><button class="button" id="retry">Tentar novamente</button><button class="button secondary" id="startup-login">Entrar na conta</button></div></div>`;
     main.querySelector('#retry').onclick = init;
     main.querySelector('#startup-login').onclick = () => login().catch(e => toast(e.message));
   }
