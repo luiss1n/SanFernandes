@@ -103,6 +103,26 @@ function change(s, a, action, start, now, admin) {
   return false;
 }
 
+function validateBackup(p) {
+  const keys = ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices'];
+  for (const k of keys) if (!Array.isArray(p[k])) fail('Backup inválido: lista ausente.', 400);
+  if (!p.services.length) fail('Backup inválido: catálogo vazio.', 400);
+  for (const sv of p.services) {
+    if (!Number.isSafeInteger(sv.id) || typeof sv.name !== 'string' || !sv.name.trim()) fail('Backup inválido: serviço sem nome.', 400);
+    if (sv.price_cents !== null && !Number.isSafeInteger(sv.price_cents)) fail('Backup inválido: preço de serviço.', 400);
+  }
+  for (const a of p.appointments) {
+    if (typeof a.id !== 'string' || !a.id || typeof a.start !== 'string' || typeof a.end !== 'string' || !Number.isFinite(Date.parse(a.start)) || !Number.isFinite(Date.parse(a.end)) || !['confirmed', 'pending', 'cancelled', 'completed', 'no_show'].includes(a.status) || typeof a.phone !== 'string' || !Number.isSafeInteger(a.price_cents)) fail('Backup inválido: agendamento incompleto.', 400);
+  }
+  for (const pay of p.payments) {
+    if (typeof pay.id !== 'string' || typeof pay.appointment_id !== 'string' || !Number.isSafeInteger(pay.amount) || !['pix', 'cash', 'card'].includes(pay.method)) fail('Backup inválido: pagamento incompleto.', 400);
+  }
+  for (const c of p.customers) {
+    if (typeof c.id !== 'string' || typeof c.name !== 'string' || typeof c.phone !== 'string') fail('Backup inválido: cliente incompleto.', 400);
+  }
+  for (const d of p.lunch) if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) fail('Backup inválido: almoço.', 400);
+}
+
 export function dispatch(s, user, action, data = {}, now = new Date()) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('Dados inválidos.', 400);
   const result = value => ({ result: value, write: false });
@@ -131,7 +151,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     }
     return result({ slots });
   }
-  if (action.startsWith('admin') || ['service', 'payment', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'backup'].includes(action)) requireAdmin();
+  if (action.startsWith('admin') || ['service', 'payment', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'backup', 'restore'].includes(action)) requireAdmin();
   if (action === 'profile') {
     requireLogin();
     const name = text(data.name, 'seu nome'), number = phone(data.phone);
@@ -262,5 +282,17 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     c.blocked = data.blocked; event(s, user, action, data.id, now); return changed({ message: 'Cadastro atualizado.' });
   }
   if (action === 'backup') return result({ version: 1, exported_at: now.toISOString(), payload: s });
+  if (action === 'restore') {
+    const backup = data.backup;
+    if (!backup || typeof backup !== 'object' || Array.isArray(backup)) fail('Backup inválido.', 400);
+    if (backup.version !== 1) fail('Backup incompatível com esta versão.', 400);
+    const payload = backup.payload;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Backup inválido.', 400);
+    validateBackup(payload);
+    const empty = ['customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices'].every(k => Array.isArray(s[k]) && s[k].length === 0);
+    if (!empty && data.confirm !== true) fail('A agenda atual não está vazia. Confirme a restauração para substituir os dados.', 409);
+    for (const key of ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices']) s[key] = structuredClone(payload[key]);
+    return changed({ message: 'Backup restaurado.', counts: { customers: s.customers.length, appointments: s.appointments.length, payments: s.payments.length } });
+  }
   fail('Ação não encontrada.', 404);
 }
