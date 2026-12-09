@@ -14,7 +14,7 @@ Agendamento prioritariamente no celular, com suporte a computadores. Esta pasta 
 
 ## Estado da entrega
 
-Build, testes do domínio e testes de navegador locais estão descritos em [VALIDACAO.md](VALIDACAO.md). **Ainda não está publicado nem validado em uma conta real do Base44.** O aplicativo ainda precisa ser criado/vinculado e o login, permissões e concorrência precisam ser conferidos na plataforma antes de receber clientes.
+Build, testes do domínio e testes de navegador estão descritos em [VALIDACAO.md](VALIDACAO.md). O backend foi vinculado e validado em uma conta real. A versão de testes exige login e autoriza somente a conta proprietária, conforme [ACESSO.md](ACESSO.md). Ainda não deve receber clientes.
 
 Não há migração automática do SQLite, de senhas ou de contas antigas. O código gerenciado pelo Base44 usa sua própria autenticação. O painel financeiro antigo com gráficos permanece disponível no Flask; esta versão entrega a operação diária com recebimentos e saldo a receber. A recuperação de telefone por OTP e as rotinas antigas de lembretes não foram migradas. WhatsApp/SMS/e-mails externos não são enviados por esta versão.
 
