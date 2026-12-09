@@ -20,6 +20,10 @@
 
 ## Navegador
 
+### Proporções do painel e título — 09/12/2026
+
+Título atualizado para “Agende seu próximo corte de cabelo”, escala mobile fluida e entrada curta respeitando movimento reduzido. No painel mobile, a data e a ação principal ocupam a largura disponível; ações secundárias usam duas colunas e os valores ficam abaixo dos rótulos. O teste de distribuição da ação principal falhou antes da mudança e passou depois. Painel verificado em 375, 390, 430, 768 e 1280 px, sem overflow; suíte completa do navegador e build passaram. A captura `painel-mobile.png` usa dados fictícios. Safari e iPhone físico não foram verificados.
+
 ### Rodapé contínuo no celular — 09/12/2026
 
 O fundo do resumo fixo agora se estende até o fim da tela, por trás da navigation bar, evitando cards visíveis na fresta. O resumo mantém espaço para os controles e para a área segura inferior. A regressão de rodapé falhou antes do ajuste e passou depois em 375, 390 e 430 px; o botão permanece acima da navegação e não há overflow horizontal. A suíte completa de navegador e o build passaram. Safari em iPhone físico e mudança dinâmica das barras do navegador não foram testados.

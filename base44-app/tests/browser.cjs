@@ -163,6 +163,19 @@ fs.mkdirSync(out, { recursive: true });
     await page.goto(`${base}/#painel`);
     await page.reload();
     await page.locator('#admin-date').waitFor();
+    for (const width of [375, 390, 430, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await overflow();
+      const toolbar = await page.locator('.admin-toolbar').boundingBox();
+      const date = await page.locator('#admin-date').boundingBox();
+      assert(date.x >= toolbar.x && date.x + date.width <= toolbar.x + toolbar.width + 1, 'Data administrativa deve caber na barra de ferramentas');
+      if (width < 768) {
+        const manual = await page.locator('#manual').boundingBox();
+        assert(Math.abs(manual.width - toolbar.width) < 1, 'Novo atendimento deve ocupar uma linha inteira no celular');
+      }
+      if (width === 390) await page.screenshot({ path: `${out}/painel-mobile.png`, fullPage: true });
+    }
+    await page.setViewportSize({ width: 375, height: 900 });
     await page.locator('#admin-date').fill(day); await page.locator('#admin-date').dispatchEvent('change');
     await page.getByRole('heading', { name: 'Outro Cliente', exact: true }).waitFor();
     await page.locator('[data-admin="complete"]').click();
