@@ -17,7 +17,7 @@ export default async function (req: Request): Promise<Response> {
     if (accessMode !== 'public' || !['services', 'availability'].includes(action) || data.exclude) {
       try { user = await client.auth.me(); }
       catch (error) {
-        if (error?.status !== 401 && error?.response?.status !== 401) throw error;
+        if (![401, 403].includes(error?.status || error?.response?.status)) throw error;
       }
     }
     enforceAccess(user, accessMode, secrets.get('OWNER_USER_ID'));
