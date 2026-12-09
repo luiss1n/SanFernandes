@@ -1,5 +1,13 @@
 # Validação local — 08/12/2026
 
+## Atualização: acesso restrito no Base44
+
+- 14 testes Node passaram, incluindo ID proprietário, recusa de outra conta, configuração ausente e origem correta do login.
+- Verificação real de leitura no backend: proprietário acessa; visitantes não acessam sessão, serviços, disponibilidade, histórico ou entidade privada. Nenhuma reserva ou pagamento foi alterado.
+- Chrome headless passou novamente: tela restrita oculta navegação; fluxos de agendamento e gestão em ambiente fictício continuam funcionando.
+- Build com SDK e ID real: JavaScript 183,24 KB (60,84 KB gzip), CSS 23,69 KB (5,68 KB gzip). Os valores anteriores abaixo são do build sem vínculo configurado.
+- Acesso atual e limitações documentados em [ACESSO.md](ACESSO.md). O teste remoto não simula uma segunda conta autenticada; essa recusa está coberta pela regra e pelos testes locais.
+
 ## Resultado observado
 
 - `node --test tests/domain.test.js`: 10 testes passaram, 0 falhas.
