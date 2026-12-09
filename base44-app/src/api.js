@@ -25,7 +25,7 @@ export async function api(action, data = {}) {
 }
 export async function login() {
   if (qa) { await api('qaLogin'); location.reload(); return; }
-  getClient().auth.redirectToLogin(location.href);
+  getClient().auth.loginWithProvider('google', location.href);
 }
 export async function logout() {
   if (qa) { await api('qaLogout'); location.href = '/#agendar'; location.reload(); return; }
