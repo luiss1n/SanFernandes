@@ -18,14 +18,18 @@ fs.mkdirSync(out, { recursive: true });
   const overflow = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Página não pode transbordar');
   try {
     await call(page, 'qaReset');
-    let failStartup = true;
+    let startupFailure = 401;
     await page.route('**/qa/api', async route => {
-      if (route.request().postDataJSON()?.action === 'session' && failStartup) {
-        failStartup = false;
-        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Indisponibilidade temporária de teste.' }) });
+      if (route.request().postDataJSON()?.action === 'session' && startupFailure) {
+        const status = startupFailure; startupFailure = 0;
+        await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: status === 401 ? 'Entre na conta autorizada.' : 'Indisponibilidade temporária de teste.' }) });
       } else await route.continue();
     });
     await page.goto(base);
+    await page.getByRole('heading', { name: 'Acesso restrito.' }).waitFor();
+    assert(await page.locator('.glass-nav').isHidden());
+    startupFailure = 503;
+    await page.reload();
     await page.getByRole('heading', { name: 'Vamos tentar de novo?' }).waitFor();
     assert(await page.locator('#startup-login').isVisible());
     await page.locator('#retry').click();
