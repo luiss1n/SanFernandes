@@ -53,8 +53,7 @@ function checkSlot(s, start, minutes, now, manual = false, exclude) {
   const end = new Date(n.getTime() + minutes * 60000).toISOString();
   for (const a of s.appointments) {
     if (a.id === exclude || !ACTIVE.includes(a.status) || dayOf(a.start) !== day || a.start >= end || a.end <= start) continue;
-    const [early, late] = [timeOf(a.start), t].sort();
-    if (early < '11:30' && late >= '13:00') continue;
+    // Tempo reservado bloqueia a grade; tempo estimado só gera aviso via warning().
     fail('Esse horário acabou de ser ocupado. Escolha outro horário.');
   }
   if (s.blocks.some(b => b.start < end && b.end > start)) fail('Esse horário está bloqueado pelo barbeiro.');
@@ -149,14 +148,18 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   }
   if (action === 'reserve' || action === 'adminReserve') {
     const manual = action === 'adminReserve';
-    const c = manual ? null : requireCustomer();
-    if (c?.blocked) fail('Entre em contato com o barbeiro para agendar.', 403);
     const key = text(data.request_key, 'a identificação da reserva', 8, 100);
     const start = instant(data.start);
     const service = s.services.find(x => x.id === data.service_id && x.active);
     if (!service || (service.consultation && !manual)) fail('Esse serviço precisa de consulta com o barbeiro.', 400);
+    // Para reserva manual, o telefone vem do formulário do barbeiro.
+    // Para reserva online, vem do cadastro do cliente logado.
+    const number = manual ? phone(data.phone) : requireCustomer().phone;
+    const c = manual
+      ? s.customers.find(cust => cust.phone === number) || null
+      : requireCustomer();
+    if (c?.blocked) fail('Entre em contato com o barbeiro para agendar.', 403);
     const attendee = text(data.attendee || c?.name, 'o nome de quem será atendido');
-    const number = c?.phone || phone(data.phone);
     const existing = s.appointments.find(a => a.request_key === key && a.created_by === user.id);
     if (existing) {
       if (existing.service_id !== service.id || existing.start !== start || existing.attendee !== attendee || existing.phone !== number) fail('Essa identificação já foi usada. Inicie uma nova reserva.');
@@ -184,9 +187,11 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     } else if (['complete', 'no_show'].includes(data.action)) {
       if (!ACTIVE.includes(current)) fail('Esse atendimento não está ativo.');
       a.status = data.action === 'complete' ? 'completed' : 'no_show';
-    } else if (data.action === 'delay') a.delay_minutes = int(data.minutes, 0, 240);
-    else if (data.action === 'price') a.price_cents = int(data.price_cents);
-    else fail('Ação inválida.', 400);
+    } else if (data.action === 'delay' || data.action === 'price') {
+      if (!ACTIVE.includes(current)) fail('Esse atendimento não está ativo.');
+      if (data.action === 'delay') a.delay_minutes = int(data.minutes, 0, 240);
+      else a.price_cents = int(data.price_cents);
+    } else fail('Ação inválida.', 400);
     a.revision++; event(s, user, data.action, a.id, now);
     return changed({ appointment: visible(s, a, now) });
   }

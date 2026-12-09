@@ -1,5 +1,5 @@
 {
-  "enableUsernamePassword": true,
+  "enableUsernamePassword": false,
   "enableGoogleLogin": true,
   "enableMicrosoftLogin": false,
   "enableFacebookLogin": false,

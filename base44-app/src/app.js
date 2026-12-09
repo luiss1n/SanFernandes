@@ -176,7 +176,7 @@ function bind() {
       try { date.showPicker(); } catch { date.focus(); }
     };
   }
-  main.querySelectorAll('[data-slot]').forEach(el => el.onclick = () => { booking.start = el.dataset.slot; booking.request_key = crypto.randomUUID(); error = ''; saveDraft(); render(); main.querySelector(`[data-slot="${CSS.escape(booking.start)}"]`)?.focus({ preventScroll: true }); });
+  main.querySelectorAll('[data-slot]').forEach(el => el.onclick = () => { const nextStart = el.dataset.slot; if (nextStart !== booking.start) booking.request_key = crypto.randomUUID(); booking.start = nextStart; error = ''; saveDraft(); render(); main.querySelector(`[data-slot="${CSS.escape(booking.start)}"]`)?.focus({ preventScroll: true }); });
   const nextButton = main.querySelector('#next'); if (nextButton) nextButton.onclick = next;
   const other = main.querySelector('#other'); if (other) other.onchange = () => { capture(main.querySelector('#booking-profile')); booking.other = other.checked; booking.request_key = crypto.randomUUID(); render(); if (booking.other) main.querySelector('#attendee')?.focus(); else main.querySelector('#other')?.focus(); };
   main.querySelectorAll('input[name]').forEach(input => input.addEventListener('input', () => {
@@ -205,7 +205,7 @@ function bind() {
   };
   main.querySelectorAll('[data-action]').forEach(el => el.onclick = async () => { try { await actions[el.dataset.action]?.(); } catch (e) { toast(e.message); } });
 }
-function chooseDate(day) { if (!day || day < session.today || day > session.horizon) return; booking.date = day; booking.start = ''; booking.request_key = crypto.randomUUID(); error = ''; saveDraft(); loadSlots(); }
+function chooseDate(day) { if (!day || day < session.today || day > session.horizon) return; const changed = day !== booking.date; booking.date = day; if (changed) { booking.start = ''; booking.request_key = crypto.randomUUID(); } error = ''; saveDraft(); loadSlots(); }
 window.addEventListener('hashchange', () => { error = ''; render(!document.activeElement?.closest('nav')); if (route() === 'horarios') loadHistory(); window.scrollTo({ top: 0, behavior: 'instant' }); });
 window.addEventListener('pageshow', e => { if (e.persisted) refreshSession().then(() => render()).catch(e => toast(e.message)); });
 async function init() {

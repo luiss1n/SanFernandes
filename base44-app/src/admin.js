@@ -1,6 +1,7 @@
 import { h, money, dayLabel, timeLabel, statusLabel, icon, modal, toast } from './ui.js';
 
 let day, version = 0;
+const paymentKeys = new Map();
 const methods = '<option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option>';
 const cents = value => Math.round(Number(String(value).replace(',', '.')) * 100);
 export async function renderAdmin(root, { api, services, today, refreshServices }) {
@@ -27,8 +28,10 @@ export async function renderAdmin(root, { api, services, today, refreshServices 
       } else return act('adminChange', { id: a.id, action });
     });
     guarded('[data-payment]', el => {
-      const a = data.appointments.find(a => a.id === el.dataset.payment), key = crypto.randomUUID();
-      modal('Registrar movimento financeiro', `<p>${h(a.attendee)} · ${h(a.service_name)}</p><p>Recebido: ${money(a.paid_cents)} · Valor combinado: ${money(a.price_cents)}</p><div class="form-stack"><label>Valor em reais<input name="amount" type="number" step="0.01" min="-100000" max="100000" required placeholder="0,00"></label><label>Forma de pagamento<select name="method">${methods}</select></label><label>Motivo (obrigatório para devolução)<input name="reason" maxlength="200" placeholder="Ex.: devolução parcial"></label><p class="field-note">Para devolver, informe um valor negativo. Concluir o atendimento não registra pagamento.</p><button class="button" type="submit">Registrar movimento</button></div>`, values => act('payment', { id: a.id, amount: cents(values.get('amount')), method: values.get('method'), reason: values.get('reason'), request_key: key }));
+      const a = data.appointments.find(a => a.id === el.dataset.payment);
+      if (!paymentKeys.has(a.id)) paymentKeys.set(a.id, crypto.randomUUID());
+      const key = paymentKeys.get(a.id);
+      modal('Registrar movimento financeiro', `<p>${h(a.attendee)} · ${h(a.service_name)}</p><p>Recebido: ${money(a.paid_cents)} · Valor combinado: ${money(a.price_cents)}</p><div class="form-stack"><label>Valor em reais<input name="amount" type="number" step="0.01" min="-100000" max="100000" required placeholder="0,00"></label><label>Forma de pagamento<select name="method">${methods}</select></label><label>Motivo (obrigatório para devolução)<input name="reason" maxlength="200" placeholder="Ex.: devolução parcial"></label><p class="field-note">Para devolver, informe um valor negativo. Concluir o atendimento não registra pagamento.</p><button class="button" type="submit">Registrar movimento</button></div>`, async values => { await act('payment', { id: a.id, amount: cents(values.get('amount')), method: values.get('method'), reason: values.get('reason'), request_key: key }); paymentKeys.delete(a.id); });
     });
     guarded('[data-delay]', el => {
       modal('Informar atraso', '<label>Atraso estimado em minutos<input type="number" name="minutes" min="0" max="240" required></label><button class="button" type="submit">Salvar atraso</button>', values => act('adminChange', { id: el.dataset.delay, action: 'delay', minutes: Number(values.get('minutes')) }));
