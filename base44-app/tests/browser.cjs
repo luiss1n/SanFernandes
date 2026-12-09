@@ -98,9 +98,16 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('[data-action="refresh-slots"]').click();
     assert(await page.locator('#next').isDisabled(), 'Não avançar enquanto o horário está sendo revalidado');
     await page.locator('.availability[aria-busy="false"]').waitFor();
-    const ctaBox = await page.locator('.booking-cta').boundingBox();
-    const navBox = await nav.boundingBox();
-    assert(ctaBox.y + ctaBox.height <= navBox.y, 'Tab bar não pode cobrir confirmação');
+    for (const width of [375, 390, 430]) {
+      await page.setViewportSize({ width, height: 900 });
+      const ctaBox = await page.locator('.booking-cta').boundingBox();
+      const buttonBox = await page.locator('#next').boundingBox();
+      const navBox = await nav.boundingBox();
+      assert(Math.abs(ctaBox.y + ctaBox.height - 900) < 1, 'Fundo do rodapé deve chegar ao fim da tela sem fresta transparente');
+      assert(buttonBox.y + buttonBox.height <= navBox.y, 'Tab bar não pode cobrir confirmação');
+      await overflow();
+    }
+    await page.setViewportSize({ width: 375, height: 900 });
     await page.screenshot({ path: `${out}/horarios-mobile.png`, fullPage: true });
     await page.locator('#next').click();
     await page.locator('#next').click(); // Login real é substituído apenas pelo servidor de QA.

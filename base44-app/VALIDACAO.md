@@ -20,6 +20,10 @@
 
 ## Navegador
 
+### Rodapé contínuo no celular — 09/12/2026
+
+O fundo do resumo fixo agora se estende até o fim da tela, por trás da navigation bar, evitando cards visíveis na fresta. O resumo mantém espaço para os controles e para a área segura inferior. A regressão de rodapé falhou antes do ajuste e passou depois em 375, 390 e 430 px; o botão permanece acima da navegação e não há overflow horizontal. A suíte completa de navegador e o build passaram. Safari em iPhone físico e mudança dinâmica das barras do navegador não foram testados.
+
 ### Correção da escolha de outra data — 09/12/2026
 
 O campo de data agora permanece visível e solicita `showPicker()` no clique quando disponível, com edição nativa como alternativa. O teste de clique no texto falhou antes da correção e passou depois. A mudança da data atualiza a faixa de dias e consulta novamente os horários; não cria reserva. A conferência visual no Chrome confirmou o campo editável e a troca de data, mas não confirmou a aparência do popup nativo; iPhone físico não foi testado.
