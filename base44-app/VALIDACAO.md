@@ -20,6 +20,10 @@
 
 ## Navegador
 
+### Correção da escolha de outra data — 09/12/2026
+
+O campo de data agora permanece visível e solicita `showPicker()` no clique quando disponível, com edição nativa como alternativa. O teste de clique no texto falhou antes da correção e passou depois. A mudança da data atualiza a faixa de dias e consulta novamente os horários; não cria reserva. A conferência visual no Chrome confirmou o campo editável e a troca de data, mas não confirmou a aparência do popup nativo; iPhone físico não foi testado.
+
 O teste `tests/browser.cjs` passou em Google Chrome headless, usando servidor de QA isolado com dados fictícios e o mesmo domínio de regras do backend.
 
 Cobertura executada:

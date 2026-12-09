@@ -69,6 +69,16 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('[data-service="1"]').click();
     await page.locator('#next').click();
     await page.locator('#date').waitFor();
+    await page.locator('.availability[aria-busy="false"]').waitFor();
+    assert.equal(await page.locator('#date').evaluate(input => getComputedStyle(input).opacity), '1', 'O campo de data deve permanecer visível para edição e fallback nativo');
+    await page.locator('#date').evaluate(input => {
+      const openPicker = input.showPicker.bind(input);
+      window.datePickerOpens = 0;
+      input.showPicker = () => { window.datePickerOpens++; openPicker(); };
+    });
+    await page.locator('#date').click({ position: { x: 8, y: 20 } });
+    assert.equal(await page.evaluate(() => window.datePickerOpens), 1, 'Clicar no texto de outra data deve abrir o calendário');
+    await page.keyboard.press('Escape');
     const session = await call(page, 'session');
     const d = new Date(`${session.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1);
     if (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);

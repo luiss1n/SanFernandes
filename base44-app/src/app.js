@@ -167,7 +167,15 @@ function bind() {
   });
   main.querySelectorAll('[data-step]').forEach(el => el.onclick = () => { step = Number(el.dataset.step); error = ''; render(true); if (step === 2) loadSlots(); });
   main.querySelectorAll('[data-date]').forEach(el => el.onclick = () => chooseDate(el.dataset.date));
-  const date = main.querySelector('#date'); if (date) date.onchange = () => chooseDate(date.value);
+  const date = main.querySelector('#date');
+  if (date) {
+    date.onchange = () => chooseDate(date.value);
+    date.onclick = event => {
+      if (typeof date.showPicker !== 'function') return;
+      event.preventDefault();
+      try { date.showPicker(); } catch { date.focus(); }
+    };
+  }
   main.querySelectorAll('[data-slot]').forEach(el => el.onclick = () => { booking.start = el.dataset.slot; booking.request_key = crypto.randomUUID(); error = ''; saveDraft(); render(); main.querySelector(`[data-slot="${CSS.escape(booking.start)}"]`)?.focus({ preventScroll: true }); });
   const nextButton = main.querySelector('#next'); if (nextButton) nextButton.onclick = next;
   const other = main.querySelector('#other'); if (other) other.onchange = () => { capture(main.querySelector('#booking-profile')); booking.other = other.checked; booking.request_key = crypto.randomUUID(); render(); if (booking.other) main.querySelector('#attendee')?.focus(); else main.querySelector('#other')?.focus(); };
