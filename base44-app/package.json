@@ -12,5 +12,11 @@
     "test:browser": "node tests/browser.cjs"
   },
   "dependencies": { "@base44/sdk": "0.8.64" },
-  "devDependencies": { "vite": "8.4.2", "base44": "0.3.11", "playwright": "1.65.2" }
+  "devDependencies": { "vite": "8.4.2", "base44": "0.3.11", "playwright": "1.65.2" },
+  "overrides": {
+    "ws": "8.23.2",
+    "sharp": "0.35.6",
+    "esbuild": "0.28.2",
+    "undici": "7.30.5"
+  }
 }
