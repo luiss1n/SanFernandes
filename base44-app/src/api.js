@@ -8,6 +8,33 @@ function getClient() {
   const appBaseUrl = import.meta.env.VITE_BASE44_APP_BASE_URL || location.origin;
   return client ||= createClient({ appId, appBaseUrl, requiresAuth: false, analytics: { enabled: false } });
 }
+// O login devolve o token na URL de retorno. Se essa URL tiver um `#`
+// (ex.: #conta), o token cai depois do `#` e o SDK não o encontra — ele
+// só lê a query — e o site volta a pedir login em loop. Por isso o
+// retorno é sempre a URL limpa, sem hash e sem query.
+export function loginRedirectUrl(href) {
+  const url = new URL(href);
+  url.hash = '';
+  url.search = '';
+  return url.toString();
+}
+export function tokenFromHash(hash) {
+  const query = hash.split('?')[1] || '';
+  return new URLSearchParams(query).get('access_token');
+}
+// Defesa: se um token chegar pelo `#` (aba antiga, favorito), aproveita
+// ele do mesmo jeito que o SDK faria e limpa a URL, sem recarregar.
+function recoverTokenFromHash() {
+  try {
+    const token = tokenFromHash(location.hash);
+    if (!token) return;
+    localStorage.setItem('base44_access_token', token);
+    localStorage.setItem('token', token);
+    const clean = location.hash.split('?')[0];
+    history.replaceState({}, document.title, location.pathname + location.search + clean);
+  } catch { /* Armazenamento indisponível não impede o login. */ }
+}
+recoverTokenFromHash();
 export async function api(action, data = {}) {
   try {
     if (qa) {
@@ -25,7 +52,7 @@ export async function api(action, data = {}) {
 }
 export async function login() {
   if (qa) { await api('qaLogin'); location.reload(); return; }
-  getClient().auth.loginWithProvider('google', location.href);
+  getClient().auth.loginWithProvider('google', loginRedirectUrl(location.href));
 }
 export async function logout() {
   if (qa) { await api('qaLogout'); location.href = '/#agendar'; location.reload(); return; }

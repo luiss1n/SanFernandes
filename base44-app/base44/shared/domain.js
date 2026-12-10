@@ -16,8 +16,8 @@ function int(value, min = 0, max = 10000000) {
 }
 function phone(value) {
   const digits = typeof value === 'string' ? value.replace(/\D/g, '') : '';
-  const local = digits.startsWith('55') && digits.length > 11 ? digits.slice(2) : digits;
-  if (!/^[1-9]{2}\d{8,9}$/.test(local)) fail('Informe o telefone com DDD.', 400);
+  const local = digits.startsWith('55') && digits.length === 13 ? digits.slice(2) : digits;
+  if (!/^[1-9]{2}9\d{8}$/.test(local)) fail('Informe o celular no formato (XX) XXXXX-XXXX.', 400);
   return `+55${local}`;
 }
 function date(value) {

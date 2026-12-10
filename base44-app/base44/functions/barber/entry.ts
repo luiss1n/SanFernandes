@@ -4,6 +4,8 @@ import { execute } from '../../shared/store.js';
 import { RuleError, seed } from '../../shared/domain.js';
 import { enforceAccess } from '../../shared/access.js';
 
+// Redeploy forçado em 10/12/2026 para aplicar o ACCESS_MODE=public.
+
 export default async function (req: Request): Promise<Response> {
   try {
     if (req.method !== 'POST') return Response.json({ error: 'Use POST.' }, { status: 405 });

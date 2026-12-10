@@ -54,8 +54,15 @@ function slotStep() {
     return group.length ? `<h3 class="period">${label}</h3><div class="slots">${group.map(s => `<button class="slot ${s.start === booking.start ? 'selected' : ''}" data-slot="${h(s.start)}" aria-pressed="${s.start === booking.start}" aria-label="${s.time}${s.warning ? ', possível atraso' : ''}">${s.time}${s.warning ? '<span class="warning-dot" aria-hidden="true"></span>' : ''}</button>`).join('')}</div>` : '';
   }).join('') : `<div class="empty"><span>${icon('calendar')}</span><h3>Nenhum horário por aqui.</h3><p>Escolha outro dia para encontrar seu atendimento.</p><button class="button secondary" data-action="next-day">Ver próximo dia</button></div>`}</div>${slots.some(s => s.warning) ? '<p class="slot-note"><span class="warning-dot"></span> Horário com possível atraso no início.</p>' : ''}<button class="text-button" data-action="refresh-slots">Atualizar horários</button></section>`;
 }
+const maskPhone = value => {
+  const d = String(value || '').replace(/\D/g, '').slice(0, 11);
+  if (!d) return '';
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+};
 function profileFields() {
-  return `<label>Seu nome<input name="name" autocomplete="name" value="${h(booking.name)}" required minlength="2" maxlength="120" placeholder="Como podemos chamar você?"></label><label>Celular com DDD<input name="phone" type="tel" inputmode="tel" autocomplete="tel" value="${h(booking.phone)}" required maxlength="20" placeholder="(11) 99999-9999" ${session.customer ? 'readonly' : ''}></label>${session.customer ? '<p class="field-note">Para alterar o telefone, fale com o barbeiro.</p>' : ''}<label class="checkbox"><input type="checkbox" name="price_notices" ${booking.price_notices ? 'checked' : ''}>Receber avisos de alterações nos preços pelo painel.</label>`;
+  return `<label>Seu nome<input name="name" autocomplete="name" value="${h(booking.name)}" required minlength="2" maxlength="120" placeholder="Como podemos chamar você?"></label><label>Celular com DDD<input name="phone" type="tel" inputmode="tel" autocomplete="tel" value="${h(maskPhone(booking.phone))}" required maxlength="15" placeholder="(11) 99999-9999" ${session.customer ? 'readonly' : ''}></label>${session.customer ? '<p class="field-note">Para alterar o telefone, fale com o barbeiro.</p>' : ''}<label class="checkbox"><input type="checkbox" name="price_notices" ${booking.price_notices ? 'checked' : ''}>Receber avisos de alterações nos preços pelo painel.</label>`;
 }
 function confirmStep() {
   const s = service();
@@ -180,6 +187,7 @@ function bind() {
   const nextButton = main.querySelector('#next'); if (nextButton) nextButton.onclick = next;
   const other = main.querySelector('#other'); if (other) other.onchange = () => { capture(main.querySelector('#booking-profile')); booking.other = other.checked; booking.request_key = crypto.randomUUID(); render(); if (booking.other) main.querySelector('#attendee')?.focus(); else main.querySelector('#other')?.focus(); };
   main.querySelectorAll('input[name]').forEach(input => input.addEventListener('input', () => {
+    if (input.name === 'phone') input.value = maskPhone(input.value);
     if (input.name === 'price_notices') booking.price_notices = input.checked; else booking[input.name] = input.value;
   }));
   const account = main.querySelector('#account-form'); if (account) account.onsubmit = async e => {
