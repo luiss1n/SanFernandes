@@ -27,9 +27,23 @@ export default async function (req: Request): Promise<Response> {
       if (user?.role !== 'admin') throw new RuleError('Acesso exclusivo do barbeiro.', 403);
       if (stateId) return Response.json({ id: stateId, message: 'Banco já configurado.' });
       // Inicialização explícita do administrador; nunca é chamada pelo fluxo público.
+      // M5: sem restrição de unicidade no backend, a corrida entre dois setup
+      // simultâneos não pode ser eliminada aqui — só detectada e reaproveitada:
+      // se o create falhar, relê e retorna o estado existente; se após criar
+      // houver mais de um estado, devolve 409 em vez de retornar silenciosamente.
       const rows = await entities.list('created_date', 2);
       if (rows.length > 1) throw new RuleError('Existem vários estados. Revise o banco antes de selecionar o ID canônico.');
-      const row = rows[0] || await entities.create({ revision: 0, payload: seed() });
+      if (rows.length === 1) return Response.json({ id: rows[0].id, message: 'Configure BARBER_STATE_ID com este ID antes de liberar reservas.' });
+      let row;
+      try {
+        row = await entities.create({ revision: 0, payload: seed() });
+      } catch (error) {
+        const again = await entities.list('created_date', 2);
+        if (again.length === 1) return Response.json({ id: again[0].id, message: 'Configure BARBER_STATE_ID com este ID antes de liberar reservas.' });
+        throw error;
+      }
+      const check = await entities.list('created_date', 2);
+      if (check.length > 1) throw new RuleError('Existem vários estados. Revise o banco antes de selecionar o ID canônico.', 409);
       return Response.json({ id: row.id, message: 'Configure BARBER_STATE_ID com este ID antes de liberar reservas.' });
     }
     if (!stateId) throw new RuleError('A agenda ainda está sendo preparada. Tente novamente mais tarde.', 503);

@@ -107,20 +107,79 @@ function validateBackup(p) {
   const keys = ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices'];
   for (const k of keys) if (!Array.isArray(p[k])) fail('Backup inválido: lista ausente.', 400);
   if (!p.services.length) fail('Backup inválido: catálogo vazio.', 400);
+  const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+  const isId = v => typeof v === 'string' && !!v;
+  const isInstant = v => typeof v === 'string' && Number.isFinite(Date.parse(v));
+  const isMinutes = v => v === null || Number.isSafeInteger(v);
+  const noDuplicates = (list, label) => {
+    const seen = new Set();
+    for (const item of list) {
+      if (seen.has(item.id)) fail(`Backup inválido: ${label} duplicado.`, 400);
+      seen.add(item.id);
+    }
+  };
   for (const sv of p.services) {
+    if (!isObj(sv)) fail('Backup inválido: serviço inválido.', 400);
     if (!Number.isSafeInteger(sv.id) || typeof sv.name !== 'string' || !sv.name.trim()) fail('Backup inválido: serviço sem nome.', 400);
     if (sv.price_cents !== null && !Number.isSafeInteger(sv.price_cents)) fail('Backup inválido: preço de serviço.', 400);
+    if (!isMinutes(sv.reserved_minutes) || !isMinutes(sv.expected_minutes)) fail('Backup inválido: duração de serviço.', 400);
+    if (sv.reserved_minutes !== null && sv.expected_minutes !== null && sv.expected_minutes < sv.reserved_minutes) fail('Backup inválido: duração estimada menor que o tempo reservado.', 400);
+    if (typeof sv.consultation !== 'boolean' || typeof sv.active !== 'boolean') fail('Backup inválido: serviço incompleto.', 400);
   }
-  for (const a of p.appointments) {
-    if (typeof a.id !== 'string' || !a.id || typeof a.start !== 'string' || typeof a.end !== 'string' || !Number.isFinite(Date.parse(a.start)) || !Number.isFinite(Date.parse(a.end)) || !['confirmed', 'pending', 'cancelled', 'completed', 'no_show'].includes(a.status) || typeof a.phone !== 'string' || !Number.isSafeInteger(a.price_cents)) fail('Backup inválido: agendamento incompleto.', 400);
-  }
-  for (const pay of p.payments) {
-    if (typeof pay.id !== 'string' || typeof pay.appointment_id !== 'string' || !Number.isSafeInteger(pay.amount) || !['pix', 'cash', 'card'].includes(pay.method)) fail('Backup inválido: pagamento incompleto.', 400);
-  }
+  noDuplicates(p.services, 'serviço');
+  const serviceIds = new Set(p.services.map(sv => sv.id));
   for (const c of p.customers) {
-    if (typeof c.id !== 'string' || typeof c.name !== 'string' || typeof c.phone !== 'string') fail('Backup inválido: cliente incompleto.', 400);
+    if (!isObj(c)) fail('Backup inválido: cliente inválido.', 400);
+    if (!isId(c.id) || typeof c.name !== 'string' || !c.name.trim() || typeof c.phone !== 'string' || !c.phone) fail('Backup inválido: cliente incompleto.', 400);
+    if (c.email !== undefined && typeof c.email !== 'string') fail('Backup inválido: cliente incompleto.', 400);
+    if (typeof c.blocked !== 'boolean' || typeof c.price_notices !== 'boolean') fail('Backup inválido: cliente incompleto.', 400);
   }
+  noDuplicates(p.customers, 'cliente');
+  const customerIds = new Set(p.customers.map(c => c.id));
+  for (const a of p.appointments) {
+    if (!isObj(a)) fail('Backup inválido: agendamento inválido.', 400);
+    if (!isId(a.id) || !isId(a.created_by) || typeof a.phone !== 'string' || !a.phone || typeof a.attendee !== 'string' || !a.attendee.trim()) fail('Backup inválido: agendamento incompleto.', 400);
+    if (!Number.isSafeInteger(a.service_id) || !serviceIds.has(a.service_id)) fail('Backup inválido: agendamento sem serviço válido.', 400);
+    if (typeof a.service_name !== 'string' || !a.service_name.trim()) fail('Backup inválido: agendamento incompleto.', 400);
+    if (!isInstant(a.start) || !isInstant(a.end) || Date.parse(a.start) >= Date.parse(a.end)) fail('Backup inválido: horário de agendamento.', 400);
+    if (!['confirmed', 'pending', 'cancelled', 'completed', 'no_show'].includes(a.status)) fail('Backup inválido: agendamento incompleto.', 400);
+    if (a.customer_id !== null && !customerIds.has(a.customer_id)) fail('Backup inválido: agendamento sem cliente válido.', 400);
+    if (!Number.isSafeInteger(a.price_cents) || !Number.isSafeInteger(a.expected_minutes) || !Number.isSafeInteger(a.delay_minutes) || a.delay_minutes < 0 || !Number.isSafeInteger(a.revision) || a.revision < 0) fail('Backup inválido: agendamento incompleto.', 400);
+    if (!['manual', 'online'].includes(a.origin) || typeof a.request_key !== 'string' || !a.request_key || !isInstant(a.scheduled_at)) fail('Backup inválido: agendamento incompleto.', 400);
+  }
+  noDuplicates(p.appointments, 'agendamento');
+  const appointmentIds = new Set(p.appointments.map(a => a.id));
+  for (const pay of p.payments) {
+    if (!isObj(pay)) fail('Backup inválido: pagamento inválido.', 400);
+    if (!isId(pay.id) || !isId(pay.appointment_id) || !appointmentIds.has(pay.appointment_id)) fail('Backup inválido: pagamento sem agendamento válido.', 400);
+    if (!Number.isSafeInteger(pay.amount) || !['pix', 'cash', 'card'].includes(pay.method)) fail('Backup inválido: pagamento incompleto.', 400);
+    if (typeof pay.reason !== 'string' || typeof pay.request_key !== 'string' || !pay.request_key || !isInstant(pay.received_at)) fail('Backup inválido: pagamento incompleto.', 400);
+  }
+  noDuplicates(p.payments, 'pagamento');
+  for (const r of p.requests) {
+    if (!isObj(r)) fail('Backup inválido: pedido inválido.', 400);
+    if (!isId(r.id) || !isId(r.appointment_id) || !appointmentIds.has(r.appointment_id)) fail('Backup inválido: pedido sem agendamento válido.', 400);
+    if (!Number.isSafeInteger(r.revision) || r.revision < 0 || !['cancel', 'reschedule'].includes(r.action) || !['pending', 'approved', 'refused'].includes(r.status)) fail('Backup inválido: pedido incompleto.', 400);
+    if (r.start !== null && !isInstant(r.start)) fail('Backup inválido: pedido incompleto.', 400);
+  }
+  noDuplicates(p.requests, 'pedido');
+  for (const b of p.blocks) {
+    if (!isObj(b)) fail('Backup inválido: bloqueio inválido.', 400);
+    if (!isId(b.id) || !isInstant(b.start) || !isInstant(b.end) || Date.parse(b.start) >= Date.parse(b.end) || typeof b.reason !== 'string' || !b.reason.trim()) fail('Backup inválido: bloqueio incompleto.', 400);
+  }
+  noDuplicates(p.blocks, 'bloqueio');
   for (const d of p.lunch) if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) fail('Backup inválido: almoço.', 400);
+  for (const e of p.audit) {
+    if (!isObj(e)) fail('Backup inválido: registro de auditoria inválido.', 400);
+    if (!isId(e.id) || !isId(e.actor) || typeof e.action !== 'string' || !e.action || typeof e.entity !== 'string' || !e.entity || !isInstant(e.at)) fail('Backup inválido: registro de auditoria incompleto.', 400);
+  }
+  noDuplicates(p.audit, 'registro de auditoria');
+  for (const n of p.notices) {
+    if (!isObj(n)) fail('Backup inválido: aviso inválido.', 400);
+    if (!isId(n.id) || (n.customer_id !== null && !customerIds.has(n.customer_id))) fail('Backup inválido: aviso sem cliente válido.', 400);
+    if (typeof n.message !== 'string' || !n.message.trim() || !isInstant(n.at) || typeof n.delivery_status !== 'string' || !n.delivery_status) fail('Backup inválido: aviso incompleto.', 400);
+  }
+  noDuplicates(p.notices, 'aviso');
 }
 
 export function dispatch(s, user, action, data = {}, now = new Date()) {
@@ -159,6 +218,8 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     if (customer && customer.phone !== number) fail('Para trocar o telefone, entre em contato com o barbeiro.');
     if (customer) Object.assign(customer, { name, price_notices: data.price_notices });
     else s.customers.push({ id: user.id, name, phone: number, email: user.email, blocked: false, price_notices: data.price_notices });
+    // A2b: vincula agendamentos manuais órfãos feitos com este telefone antes do cadastro.
+    for (const a of s.appointments.filter(a => a.phone === number && a.customer_id === null)) a.customer_id = user.id;
     event(s, user, action, user.id, now);
     return changed({ message: 'Dados salvos.' });
   }
@@ -270,7 +331,10 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const service = s.services.find(x => x.id === data.id && !x.consultation);
     if (!service) fail('Serviço não encontrado.', 404);
     const previousPrice = service.price_cents;
-    Object.assign(service, { price_cents: int(data.price_cents), reserved_minutes: int(data.reserved_minutes, 5, 480), expected_minutes: int(data.expected_minutes, 5, 480) });
+    const reserved = int(data.reserved_minutes, 5, 480);
+    const expected = int(data.expected_minutes, 5, 480);
+    if (expected < reserved) fail('A duração estimada não pode ser menor que o tempo reservado.', 400);
+    Object.assign(service, { price_cents: int(data.price_cents), reserved_minutes: reserved, expected_minutes: expected });
     if (previousPrice !== service.price_cents) for (const c of s.customers.filter(c => c.price_notices)) {
       notify(s, { customer_id: c.id }, `O preço de ${service.name} foi atualizado. Reservas já feitas mantêm o valor combinado.`, now);
     }
