@@ -35,12 +35,14 @@ test('horizonte usa meses de calendário e o fuso de São Paulo', () => {
   call(s, alice, 'reserve', { service_id: 1, start: '2027-02-27T09:00:00-03:00', request_key: 'month-end-key' }, '2026-12-31T10:00:00Z');
 });
 test('sobreposição, idempotência e limite por telefone', () => {
-  const s = seed(); profile(s); profile(s, bob);
+  // S9: cada conta tem seu próprio telefone; o limite de 2 futuros é por
+  // telefone da própria conta (antes o teste compartilhava um telefone).
+  const s = seed(); profile(s); profile(s, bob, '11988880000');
   const first = reserve(s).result.appointment;
   assert.equal(reserve(s).result.appointment.id, first.id);
   assert.equal(s.appointments.length, 1);
   assert.throws(() => reserve(s, bob), /ocupado/);
-  const second = reserve(s, bob, '2026-12-10T09:00:00-03:00', 'reservation-key-2').result.appointment;
+  const second = reserve(s, alice, '2026-12-10T09:00:00-03:00', 'reservation-key-2').result.appointment;
   assert.equal(second.status, 'pending');
   assert.throws(() => reserve(s, alice, '2026-12-11T09:00:00-03:00', 'reservation-key-3'), /dois agendamentos/);
   assert.throws(() => reserve(s, alice, '2026-12-12T09:00:00-03:00'), /identificação/);

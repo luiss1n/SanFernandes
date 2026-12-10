@@ -184,7 +184,8 @@ function validateBackup(p) {
 
 export function dispatch(s, user, action, data = {}, now = new Date()) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) fail('Dados inválidos.', 400);
-  const result = value => ({ result: value, write: false });
+  let normalized = false;
+  const result = value => ({ result: value, write: normalized });
   const changed = value => ({ result: value, write: true });
   const admin = user?.role === 'admin';
   const customer = s.customers.find(c => c.id === user?.id);
@@ -192,6 +193,14 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   const requireAdmin = () => { requireLogin(); if (!admin) fail('Acesso exclusivo do barbeiro.', 403); };
   const requireCustomer = () => { requireLogin(); if (!customer) fail('Complete seu nome e telefone para reservar.', 422); return customer; };
   const appointment = id => { const a = s.appointments.find(a => a.id === id); if (!a || (!admin && a.customer_id !== user?.id)) fail('Agendamento não encontrado.', 404); return a; };
+  // A5: a auto-confirmação era só visual em visible(); o status gravado
+  // ficava 'pending' e o barbeiro não conseguia aprovar/recusar. Normaliza
+  // no início de cada chamada: pendente com início já passado vira
+  // 'confirmed' de verdade, e a normalização persiste junto com a próxima
+  // escrita (leituras passam a escrever só quando há algo a normalizar).
+  for (const a of s.appointments) {
+    if (a.status === 'pending' && Date.parse(a.start) <= now.getTime()) { a.status = 'confirmed'; a.revision++; normalized = true; }
+  }
 
   if (action === 'session') return result({ user: user ? { id: user.id, email: user.email, name: user.full_name, admin } : null, customer: customer || null, today: dayOf(now), horizon: horizon(now) });
   if (action === 'services') return result({ services: s.services.filter(x => x.active) });
@@ -216,6 +225,8 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const name = text(data.name, 'seu nome'), number = phone(data.phone);
     if (typeof data.price_notices !== 'boolean') fail('Informe a preferência de avisos.', 400);
     if (customer && customer.phone !== number) fail('Para trocar o telefone, entre em contato com o barbeiro.');
+    const phoneOwner = s.customers.find(c => c.phone === number && c.id !== user.id);
+    if (phoneOwner) fail('Não foi possível salvar esses dados. Fale com o barbeiro.', 409);
     if (customer) Object.assign(customer, { name, price_notices: data.price_notices });
     else s.customers.push({ id: user.id, name, phone: number, email: user.email, blocked: false, price_notices: data.price_notices });
     // A2b: vincula agendamentos manuais órfãos feitos com este telefone antes do cadastro.

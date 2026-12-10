@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../src/api.js', import.meta.url), 'utf8');
 const sdk = import.meta.resolve('@base44/sdk');
 
-test('login abre o provedor Google no backend sem depender de uma página /login e preserva o retorno', async () => {
+test('login abre o provedor Google no backend sem depender de uma página /login e devolve na URL limpa (sem hash)', async () => {
   const originalWindow = globalThis.window, originalLocation = globalThis.location;
   const preview = 'https://preview.example.test/#agendar';
   const location = { href: preview, origin: 'https://preview.example.test', search: '' };
@@ -22,7 +22,9 @@ test('login abre o provedor Google no backend sem depender de uma página /login
     assert.equal(url.origin, 'https://backend.example.test');
     assert.equal(url.pathname, '/api/apps/auth/login');
     assert.equal(url.searchParams.get('app_id'), 'backend-test');
-    assert.equal(url.searchParams.get('from_url'), preview);
+    // Correção do loop de login: o retorno é a URL limpa, sem hash — com
+    // #agendar, o token cairia depois do # e o SDK não o encontraria.
+    assert.equal(url.searchParams.get('from_url'), 'https://preview.example.test/');
   } finally {
     if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
     if (originalLocation === undefined) delete globalThis.location; else globalThis.location = originalLocation;

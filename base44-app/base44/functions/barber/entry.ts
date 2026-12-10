@@ -1,10 +1,11 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.64';
 import { secrets } from 'base44:runtime';
 import { execute } from '../../shared/store.js';
+import { checkRateLimit } from '../../shared/rate-limit.js';
 import { RuleError, seed } from '../../shared/domain.js';
 import { enforceAccess } from '../../shared/access.js';
 
-// Redeploy forçado em 10/12/2026 para aplicar o ACCESS_MODE=public.
+// Redeploy forçado em 10/12/2026 para reverter o ACCESS_MODE=owner_only.
 
 export default async function (req: Request): Promise<Response> {
   try {
@@ -12,6 +13,13 @@ export default async function (req: Request): Promise<Response> {
     const raw = await req.text();
     if (raw.length > 16000) return Response.json({ error: 'Solicitação muito grande.' }, { status: 413 });
     const { action, data = {} } = JSON.parse(raw);
+    // S10: limite por IP antes da autenticação (vale também para anônimo).
+    const WRITE_ACTIONS = new Set(['reserve', 'adminReserve', 'change', 'adminChange', 'payment', 'profile', 'service', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'backup', 'restore', 'setup']);
+    const ip = (req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || '').split(',')[0].trim() || 'unknown';
+    const isWrite = WRITE_ACTIONS.has(action);
+    if (!checkRateLimit(`ip:${ip}:${isWrite ? 'w' : 'r'}`, isWrite ? 30 : 180)) {
+      return Response.json({ error: 'Muitas tentativas. Aguarde um pouco e tente novamente.' }, { status: 429 });
+    }
     const client = createClientFromRequest(req);
     const accessMode = secrets.get('ACCESS_MODE');
     let user = null;
@@ -23,6 +31,10 @@ export default async function (req: Request): Promise<Response> {
       }
     }
     enforceAccess(user, accessMode, secrets.get('OWNER_USER_ID'));
+    // S10: limite por usuário autenticado nas escritas.
+    if (user?.id && isWrite && !checkRateLimit(`user:${user.id}:w`, 30)) {
+      return Response.json({ error: 'Muitas tentativas. Aguarde um pouco e tente novamente.' }, { status: 429 });
+    }
     const entities = client.asServiceRole.entities.BarberState;
     const stateId = secrets.get('BARBER_STATE_ID');
     if (action === 'setup') {
