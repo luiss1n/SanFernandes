@@ -67,6 +67,34 @@ function warning(s, start, exclude) {
   return end > Date.parse(start);
 }
 const paid = (s, id) => s.payments.filter(p => p.appointment_id === id).reduce((sum, p) => sum + p.amount, 0);
+// Resumo do mês do painel: só o que entrou, sem lançamento de despesas.
+// Recebido soma payments pela data do pagamento (received_at), na mesma
+// convenção de fuso do dayOf, incluindo devoluções negativas — pagamento
+// de atendimento de outro mês conta no mês em que o dinheiro entrou.
+// Concluídos conta appointments completed pelo dia do atendimento.
+// Ticket médio é recebido do mês dividido pelos concluídos do mês; sem
+// concluído, é null (a interface mostra travessão, não R$ 0,00 enganoso).
+function monthSummary(s, day) {
+  const month = day.slice(0, 7);
+  const [year, mon] = month.split('-').map(Number);
+  const previous = new Date(Date.UTC(year, mon - 2, 1)).toISOString().slice(0, 7);
+  const inMonth = (value, ref) => dayOf(value).slice(0, 7) === ref;
+  const received = ref => s.payments.filter(p => inMonth(p.received_at, ref));
+  const monthPayments = received(month);
+  const received_cents = monthPayments.reduce((sum, p) => sum + p.amount, 0);
+  const completed_count = s.appointments.filter(a => a.status === 'completed' && inMonth(a.start, month)).length;
+  const by_method = { pix: 0, cash: 0, card: 0 };
+  for (const p of monthPayments) if (p.method in by_method) by_method[p.method] += p.amount;
+  return {
+    month,
+    previous_month: previous,
+    received_cents,
+    previous_received_cents: received(previous).reduce((sum, p) => sum + p.amount, 0),
+    completed_count,
+    average_ticket_cents: completed_count ? Math.round(received_cents / completed_count) : null,
+    by_method,
+  };
+}
 const visible = (s, a, now) => ({ ...a, status: a.status === 'pending' && Date.parse(a.start) <= now.getTime() ? 'confirmed' : a.status, paid_cents: paid(s, a.id), change_pending: s.requests.some(r => r.appointment_id === a.id && r.status === 'pending') });
 function futureCount(s, number, now, exclude) {
   return s.appointments.filter(a => a.phone === number && a.id !== exclude && ACTIVE.includes(a.status) && Date.parse(a.start) > now.getTime()).length;
@@ -305,7 +333,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const day = date(data.date);
     const appointments = s.appointments.filter(a => dayOf(a.start) === day).sort((a, b) => a.start.localeCompare(b.start)).map(a => visible(s, a, now));
     const payments = s.payments.filter(p => dayOf(p.received_at) === day);
-    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), customers: s.customers, services: s.services });
+    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), month: monthSummary(s, day), customers: s.customers, services: s.services });
   }
   if (action === 'decide') {
     const r = s.requests.find(r => r.id === data.id && r.status === 'pending');

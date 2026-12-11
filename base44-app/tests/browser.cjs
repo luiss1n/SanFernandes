@@ -162,9 +162,11 @@ fs.mkdirSync(out, { recursive: true });
 
     // Conta administrativa e pagamentos usam o mesmo domínio do backend publicado.
     await call(page, 'qaLogin', { admin: true });
-    await page.goto(`${base}/#painel`);
-    await page.reload();
+    // Barbeiro cai direto no painel ao abrir a raiz, sem passar pela agenda.
+    await page.goto(`${base}/`);
     await page.locator('#admin-date').waitFor();
+    assert.equal(new URL(page.url()).hash, '#painel');
+    console.log('QA: barbeiro cai direto no painel');
     for (const width of [375, 390, 430, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await overflow();
@@ -186,6 +188,10 @@ fs.mkdirSync(out, { recursive: true });
     await page.getByRole('button', { name: 'Registrar movimento', exact: true }).click();
     await page.locator('dialog').waitFor({ state: 'hidden' });
     await page.getByText('Recebido R$ 30,00', { exact: false }).waitFor();
+    await page.getByRole('heading', { name: 'Resumo do mês', exact: true }).waitFor();
+    await page.getByText('Recebido no mês', { exact: false }).waitFor();
+    await overflow();
+    console.log('QA: resumo do mês no painel');
 
     await page.goto(`${base}/#agendar`);
     await page.locator('[data-service]').first().waitFor();

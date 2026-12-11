@@ -3,6 +3,12 @@ import { api, login, logout } from './api.js';
 import { attachGlassNav } from './glass-nav.js';
 import { h, money, dayLabel, timeLabel, icon, statusLabel, toast, modal } from './ui.js';
 import { renderAdmin } from './admin.js';
+import { shouldLandOnPanel } from './landing.js';
+
+// Capturado antes de qualquer chamada à API: o SDK consome o ?code= do
+// retorno do Google e limpa a URL, então depois não dá para distinguir
+// retorno de login de abertura comum.
+const loginReturn = new URLSearchParams(location.search).has('code');
 
 const main = document.querySelector('main');
 let session, services = [], busy = false, error = '', slots = [], loadingSlots = false, slotRequest = 0;
@@ -223,6 +229,13 @@ async function init() {
     if (booking.service && !service()) { booking.service = null; booking.start = ''; }
     if (booking.service && booking.start) step = 3;
     document.body.classList.remove('access-locked');
+    // Barbeiro cai direto no painel ao abrir o site ou voltar do login,
+    // sem prender a navegação manual depois (ver landing.js). replaceState
+    // evita que o botão voltar caia de novo na agenda e redisparasse a
+    // regra num próximo carregamento sem intenção.
+    if (shouldLandOnPanel({ admin: session.user?.admin, hash: location.hash, loginReturn })) {
+      history.replaceState({}, document.title, `${location.pathname}${location.search}#painel`);
+    }
     render(); if (route() === 'horarios') await loadHistory();
   } catch (e) {
     const restricted = [401, 403].includes(e.status);
