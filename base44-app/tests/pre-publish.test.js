@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed, dispatch } from '../base44/shared/domain.js';
-import { checkRateLimit, resetRateLimits } from '../base44/shared/rate-limit.js';
+import { seed, dispatch } from '../supabase/functions/barber/shared/domain.js';
+import { checkRateLimit, resetRateLimits } from '../supabase/functions/barber/shared/rate-limit.js';
 
 const now = '2026-12-08T10:00:00Z';
 const alice = { id: 'alice', email: 'alice@example.test', role: 'user', full_name: 'Alice' };

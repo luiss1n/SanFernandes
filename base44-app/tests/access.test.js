@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enforceAccess } from '../base44/shared/access.js';
+import { enforceAccess } from '../supabase/functions/barber/shared/access.js';
 
 test('modo de testes permite somente o ID autenticado do proprietário', () => {
   assert.doesNotThrow(() => enforceAccess({ id: 'owner', role: 'admin' }, 'owner_only', 'owner'));

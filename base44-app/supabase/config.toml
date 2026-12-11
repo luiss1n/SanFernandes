@@ -1,0 +1,21 @@
+# Configuração da Edge Function barber (Fase 2, ainda não aplicada).
+#
+# verify_jwt = false é obrigatório neste desenho: services e
+# availability são consultas públicas sem login, e quem decide acesso é
+# o enforceAccess dentro da função (ACCESS_MODE/OWNER_USER_ID), igual ao
+# entry.ts atual. Com a verificação do gateway ligada, chamada anônima
+# seria barrada antes de chegar na função. Token presente continua
+# sendo validado via auth.getUser() no código.
+[functions.barber]
+verify_jwt = false
+
+# Segredos da função (painel do Supabase → Edge Functions → Secrets, ou
+# `supabase secrets set`). Nunca neste arquivo nem no Git:
+#
+#   ACCESS_MODE=owner_only        na prévia; `public` só no corte
+#   SITE_ORIGIN=https://san-fernandes.onrender.com
+#   OWNER_USER_ID=<uuid do dono>  após o primeiro login na prévia
+#   BARBER_STATE_ID=main          opcional, é o padrão
+#
+# SUPABASE_URL, SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY são
+# injetadas pelo próprio Supabase na função.

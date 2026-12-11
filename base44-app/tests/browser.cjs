@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const base = 'http://127.0.0.1:5173';
-const out = '/tmp/san-fernandes-base44-qa';
+const out = '/tmp/san-fernandes-qa';
 fs.mkdirSync(out, { recursive: true });
 
 (async () => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed, dispatch } from '../base44/shared/domain.js';
+import { seed, dispatch } from '../supabase/functions/barber/shared/domain.js';
 
 const now = '2026-12-08T10:00:00Z';
 const admin = { id: 'barber', role: 'admin' };

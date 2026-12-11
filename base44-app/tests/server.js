@@ -1,8 +1,8 @@
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'vite';
-import { seed } from '../base44/shared/domain.js';
-import { execute } from '../base44/shared/store.js';
+import { seed } from '../supabase/functions/barber/shared/domain.js';
+import { executeWithIdentity as execute } from '../supabase/functions/barber/shared/identity.js';
 
 // Servidor exclusivo de testes. Não é importado nem compilado na versão publicada.
 const sessions = new Map();
@@ -21,7 +21,7 @@ const server = http.createServer(async (req, res) => {
   let id = req.headers.cookie?.match(/sf_qa=([^;]+)/)?.[1];
   if (!id || !sessions.has(id)) { id = randomUUID(); sessions.set(id, null); res.setHeader('Set-Cookie', `sf_qa=${id}; HttpOnly; SameSite=Strict; Path=/`); }
   try {
-    let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 16000) throw new Error('Solicitação muito grande.'); }
+    let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 1048576) throw new Error('Solicitação muito grande.'); }
     const { action, data = {} } = JSON.parse(body);
     if (action === 'qaReset') { state = { revision: 0, payload: seed() }; res.end('{}'); return; }
     if (action === 'qaLogin') {

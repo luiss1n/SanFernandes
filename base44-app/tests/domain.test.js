@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { seed, dispatch } from '../base44/shared/domain.js';
-import { execute } from '../base44/shared/store.js';
+import { seed, dispatch } from '../supabase/functions/barber/shared/domain.js';
+import { executeWithIdentity as execute } from '../supabase/functions/barber/shared/identity.js';
 
 const now = '2026-12-08T10:00:00Z';
 const alice = { id: 'alice', email: 'alice@example.test', role: 'user', full_name: 'Alice' };

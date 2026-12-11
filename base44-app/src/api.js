@@ -1,60 +1,80 @@
-import { createClient } from '@base44/sdk';
+import { createClient } from '@supabase/supabase-js';
 
 let client;
 const qa = import.meta.env.DEV && import.meta.env.MODE === 'qa';
 function getClient() {
-  const appId = import.meta.env.VITE_BASE44_APP_ID;
-  if (!appId) throw new Error('A agenda ainda está sendo preparada. Tente novamente mais tarde.');
-  const appBaseUrl = import.meta.env.VITE_BASE44_APP_BASE_URL || location.origin;
-  return client ||= createClient({ appId, appBaseUrl, requiresAuth: false, analytics: { enabled: false } });
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) throw new Error('A agenda ainda está sendo preparada. Tente novamente mais tarde.');
+  return client ||= createClient(url, anonKey, {
+    auth: {
+      // PKCE: o retorno do Google traz ?code= na query e o SDK troca
+      // pela sessão. detectSessionInUrl faz essa troca na criação do
+      // cliente; api() aguarda getSession() antes de invocar a função.
+      flowType: 'pkce',
+      detectSessionInUrl: true,
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  });
 }
-// O login devolve o token na URL de retorno. Se essa URL tiver um `#`
-// (ex.: #conta), o token cai depois do `#` e o SDK não o encontra — ele
-// só lê a query — e o site volta a pedir login em loop. Por isso o
-// retorno é sempre a URL limpa, sem hash e sem query.
+// O retorno do login é sempre a URL limpa, sem hash e sem query: as
+// rotas do site vivem no `#` (#conta, #agendar) e o código de retorno
+// precisa cair na query para o SDK encontrar. Mesma lição do loop de
+// login do Base44, agora com o Supabase.
 export function loginRedirectUrl(href) {
   const url = new URL(href);
   url.hash = '';
   url.search = '';
   return url.toString();
 }
-export function tokenFromHash(hash) {
-  const query = hash.split('?')[1] || '';
-  return new URLSearchParams(query).get('access_token');
-}
-// Defesa: se um token chegar pelo `#` (aba antiga, favorito), aproveita
-// ele do mesmo jeito que o SDK faria e limpa a URL, sem recarregar.
-function recoverTokenFromHash() {
+// Não há mais tokenFromHash/recoverTokenFromHash: eram defesa para o
+// token que o Base44 devolvia depois do `#`. No Supabase o retorno é
+// ?code= (PKCE) e quem consome é o próprio SDK. Aba antiga com token do
+// Base44 no hash simplesmente não tem sessão e pede login de novo.
+async function serverError(error) {
+  // functions.invoke devolve FunctionsHttpError com a Response em
+  // error.context; o corpo é o {error} da Edge Function e o status é o
+  // dela. Preserva mensagem e status, como o cliente atual faz.
   try {
-    const token = tokenFromHash(location.hash);
-    if (!token) return;
-    localStorage.setItem('base44_access_token', token);
-    localStorage.setItem('token', token);
-    const clean = location.hash.split('?')[0];
-    history.replaceState({}, document.title, location.pathname + location.search + clean);
-  } catch { /* Armazenamento indisponível não impede o login. */ }
+    const response = error?.context;
+    const body = response ? await response.clone().json() : null;
+    if (body?.error) return Object.assign(new Error(body.error), { status: response.status });
+  } catch { /* corpo ilegível cai no erro genérico abaixo */ }
+  return Object.assign(
+    new Error('Não foi possível acessar a agenda. Tente novamente.'),
+    { status: error?.context?.status },
+  );
 }
-recoverTokenFromHash();
 export async function api(action, data = {}) {
-  try {
-    if (qa) {
-      const response = await fetch('/qa/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, data }) });
-      const result = await response.json();
-      if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
-      return result;
-    }
-    const response = await getClient().functions.invoke('barber', { action, data });
-    return response.data;
-  } catch (e) {
-    const message = e.response?.data?.error || e.message || 'Não foi possível acessar a agenda. Tente novamente.';
-    throw Object.assign(new Error(message), { status: e.status || e.response?.status });
+  if (qa) {
+    // Caminho de QA local mantido: tests/server.js continua servindo o
+    // mesmo contrato {action, data} com sessões fictícias, sem Supabase.
+    const response = await fetch('/qa/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, data }) });
+    const result = await response.json();
+    if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+    return result;
   }
+  const supabase = getClient();
+  // Garante que a troca do ?code= do retorno do Google terminou antes
+  // de invocar a função, para a primeira chamada já ir autenticada.
+  await supabase.auth.getSession();
+  const { data: result, error } = await supabase.functions.invoke('barber', { body: { action, data } });
+  if (error) throw await serverError(error);
+  if (result?.error) throw Object.assign(new Error(result.error), { status: result.status });
+  return result;
 }
 export async function login() {
   if (qa) { await api('qaLogin'); location.reload(); return; }
-  getClient().auth.loginWithProvider('google', loginRedirectUrl(location.href));
+  const { error } = await getClient().auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: loginRedirectUrl(location.href) },
+  });
+  if (error) throw Object.assign(new Error('Não foi possível iniciar o login. Tente novamente.'), { status: error.status });
 }
 export async function logout() {
   if (qa) { await api('qaLogout'); location.href = '/#agendar'; location.reload(); return; }
-  getClient().auth.logout(`${location.origin}/#agendar`);
+  await getClient().auth.signOut();
+  location.href = `${location.origin}/#agendar`;
+  location.reload();
 }
