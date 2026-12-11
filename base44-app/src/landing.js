@@ -1,17 +1,35 @@
-// Para onde o barbeiro cai ao abrir o site.
+// Barbeiro só vê o painel.
 //
-// Regra: só no carregamento inicial (init), uma única vez, e só quando
-// não há intenção explícita de rota:
-// - sem hash (abriu o endereço raiz) -> painel;
-// - retorno do login Google (URL limpa com ?code=, hash vazio ou
-//   #agendar) -> painel.
-// Link direto #conta, #horarios, #painel ou #agendar digitado/compartilhado
-// é intenção explícita e nunca é desviado. Depois do carregamento, a
-// navegação manual do admin (Agendar, Meus horários, Minha conta) não
-// passa por aqui: quem chama é só o init, não o hashchange. Cliente e
-// visitante nunca são redirecionados.
-export function shouldLandOnPanel({ admin, hash, loginReturn }) {
-  if (!admin) return false;
-  if (hash === '') return true;
-  return hash === '#agendar' && Boolean(loginReturn);
+// Regra aprovada: conta administrativa enxerga somente o painel do
+// barbeiro. Sem barra inferior de cliente, sem links de cliente no
+// cabeçalho e sem rotas de cliente (#agendar, #horarios, #conta) —
+// qualquer uma delas, inclusive link direto ou troca manual de hash,
+// redireciona para #painel. Isso também cobre o pouso inicial: abrir
+// a raiz ou voltar do login Google cai no painel.
+//
+// A única exceção é o modo de prévia "Ver como cliente", temporário e
+// explícito: nele o admin navega pela agenda pública com faixa visível
+// e caminho de volta, mas as escritas de cliente ficam bloqueadas
+// (confirmar reserva, salvar perfil, cancelar/remarcar) para nenhuma
+// reserva nascer em nome do barbeiro por engano. Agendar para um
+// cliente de verdade continua sendo o "Novo atendimento" do painel.
+//
+// Cliente e visitante nunca são redirecionados nem perdem a navegação.
+export const CLIENT_ROUTES = ['agendar', 'horarios', 'conta'];
+
+export function shouldRedirectToPanel({ admin, hash, preview = false, loginReturn = false }) {
+  if (!admin || preview) return false;
+  // loginReturn não muda a regra: com ou sem retorno de login, admin
+  // fora da prévia só tem uma tela. O parâmetro fica para os testes
+  // cobrirem o retorno do Google explicitamente.
+  void loginReturn;
+  return hash !== '#painel';
+}
+
+export function showClientNav({ admin, preview = false }) {
+  return !admin || Boolean(preview);
+}
+
+export function clientWriteBlocked({ admin, preview = false }) {
+  return Boolean(admin && preview);
 }

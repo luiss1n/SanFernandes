@@ -193,20 +193,53 @@ fs.mkdirSync(out, { recursive: true });
     await overflow();
     console.log('QA: resumo do mês no painel');
 
+    // Barbeiro só vê o painel: sem navegação de cliente, rotas de
+    // cliente redirecionam, e a prévia é explícita e sem escrita.
+    await page.setViewportSize({ width: 375, height: 900 });
+    assert(await nav.isHidden(), 'Tab bar de cliente deve sumir para o barbeiro');
+    assert(await page.locator('#client-preview').isVisible());
+    assert(await page.locator('#admin-logout').isVisible());
     await page.goto(`${base}/#agendar`);
-    await page.locator('[data-service]').first().waitFor();
+    await page.locator('#admin-date').waitFor();
+    assert.equal(new URL(page.url()).hash, '#painel');
+    await page.evaluate(() => { location.hash = 'conta'; });
+    await page.waitForFunction(() => location.hash === '#painel');
+    await page.locator('#admin-date').waitFor();
+    console.log('QA: rotas de cliente redirecionam o barbeiro ao painel');
+    await page.locator('#client-preview').click();
+    await page.getByText('Você está vendo como cliente', { exact: false }).waitFor();
+    assert(await nav.isVisible(), 'Prévia mostra a navegação de cliente');
+    await page.locator('[data-service="1"]').click();
+    await page.locator('#next').click();
+    await page.locator('.availability[aria-busy="false"]').waitFor();
+    await page.locator('.slot').first().click();
+    await page.locator('#next').click();
+    await page.getByRole('heading', { name: 'Tudo certo para reservar?' }).waitFor();
+    await page.locator('#next').click();
+    await page.getByRole('alert').filter({ hasText: 'vendo como cliente' }).waitFor();
+    assert.equal((await call(page, 'history')).appointments.length, 0, 'Prévia não cria reserva em nome do barbeiro');
+    console.log('QA: prévia de cliente sem escrita');
+    await page.getByRole('button', { name: 'Voltar ao painel', exact: true }).click();
+    await page.locator('#admin-date').waitFor();
+    assert.equal(new URL(page.url()).hash, '#painel');
+    assert(await nav.isHidden(), 'Voltar ao painel restaura a visão exclusiva');
     for (const width of [375, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 }); await overflow();
-      if (width === 1280) await page.screenshot({ path: `${out}/servicos-desktop.png`, fullPage: true });
+      if (width === 1280) {
+        assert(await page.locator('.desktop-nav').isHidden(), 'Links de cliente somem no desktop do barbeiro');
+        await page.screenshot({ path: `${out}/painel-desktop.png`, fullPage: true });
+      }
     }
     await page.setViewportSize({ width: 375, height: 900 });
+    await page.locator('#client-preview').click();
+    await page.getByText('Você está vendo como cliente', { exact: false }).waitFor();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     assert.equal(await nav.locator('.glass-lens').evaluate(el => getComputedStyle(el).transitionDuration), '0s');
-    await nav.locator('[data-tab="conta"]').tap();
-    await page.getByRole('heading', { name: 'Minha conta.' }).waitFor();
+    await page.getByRole('button', { name: 'Voltar ao painel', exact: true }).click();
+    await page.locator('#admin-date').waitFor();
     await overflow();
     assert.deepEqual(errors, []);
-    console.log('PASS: mobile/desktop, tab bar toque/arraste/teclado/cancelamento, conflito, reserva, calendário, remarcação, cancelamento, pagamento e movimento reduzido.');
+    console.log('PASS: mobile/desktop, tab bar toque/arraste/teclado/cancelamento, conflito, reserva, calendário, remarcação, cancelamento, pagamento, painel exclusivo do barbeiro, prévia de cliente e movimento reduzido.');
     console.log(`Capturas: ${out}`);
     await otherContext.close();
   } catch (e) {

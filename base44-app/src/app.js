@@ -3,12 +3,46 @@ import { api, login, logout } from './api.js';
 import { attachGlassNav } from './glass-nav.js';
 import { h, money, dayLabel, timeLabel, icon, statusLabel, toast, modal } from './ui.js';
 import { renderAdmin } from './admin.js';
-import { shouldLandOnPanel } from './landing.js';
+import { shouldRedirectToPanel, showClientNav, clientWriteBlocked } from './landing.js';
 
 // Capturado antes de qualquer chamada à API: o SDK consome o ?code= do
 // retorno do Google e limpa a URL, então depois não dá para distinguir
 // retorno de login de abertura comum.
 const loginReturn = new URLSearchParams(location.search).has('code');
+
+// Modo de prévia "Ver como cliente": temporário, por aba (sessionStorage).
+// Só vale para admin; a faixa de prévia sempre mostra o caminho de volta
+// ao painel, então recarregar nunca prende o barbeiro fora dele.
+const PREVIEW_KEY = 'sf-client-preview';
+let clientPreview = false;
+try { clientPreview = sessionStorage.getItem(PREVIEW_KEY) === '1'; } catch { /* sem armazenamento, sem prévia */ }
+const setClientPreview = value => {
+  clientPreview = value;
+  try { value ? sessionStorage.setItem(PREVIEW_KEY, '1') : sessionStorage.removeItem(PREVIEW_KEY); } catch {}
+};
+const isAdmin = () => Boolean(session?.user?.admin);
+const previewActive = () => isAdmin() && clientPreview;
+const writeBlocked = () => clientWriteBlocked({ admin: isAdmin(), preview: clientPreview });
+const PREVIEW_WRITE_MESSAGE = 'Você está vendo como cliente. Para agendar para alguém, volte ao painel e use Novo atendimento.';
+function enterClientPreview() {
+  setClientPreview(true);
+  if (route() === 'agendar') render(true); else location.hash = 'agendar';
+}
+function exitClientPreview() {
+  setClientPreview(false);
+  if (route() === 'painel') render(true); else location.hash = 'painel';
+}
+// Regra exclusiva do barbeiro (ver landing.js): fora da prévia, qualquer
+// rota que não seja o painel volta para o painel, inclusive link direto
+// e troca manual de hash. Na prévia, chegar ao #painel encerra a prévia.
+function applyRouteRule() {
+  if (!session) return;
+  if (!isAdmin()) { if (clientPreview) setClientPreview(false); return; }
+  if (clientPreview && location.hash === '#painel') setClientPreview(false);
+  if (shouldRedirectToPanel({ admin: true, hash: location.hash, preview: clientPreview, loginReturn })) {
+    window.history.replaceState({}, document.title, `${location.pathname}${location.search}#painel`);
+  }
+}
 
 const main = document.querySelector('main');
 let session, services = [], busy = false, error = '', slots = [], loadingSlots = false, slotRequest = 0;
@@ -39,7 +73,7 @@ function consultation() {
 }
 function summary() {
   const s = service(), selected = Boolean(s && booking.start);
-  return `<aside class="booking-summary" aria-label="Resumo da reserva"><div class="summary-content"><p class="eyebrow">SEU AGENDAMENTO</p><div class="summary-service"><span class="summary-icon">${icon('scissors')}</span><div><strong>${h(s?.name || 'Escolha seu serviço')}</strong><p>${s ? `${s.expected_minutes} min estimados` : 'Um tempo para cuidar de você.'}</p></div></div>${selected ? `<div class="summary-date">${icon('calendar')}<span>${h(dayLabel(booking.date))} <strong>às ${h(timeLabel(booking.start))}</strong></span></div>` : '<p class="summary-hint">Seu horário aparece aqui assim que você escolher.</p>'}<div class="summary-price"><span>Total do serviço</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><p class="payment-note">Pagamento no atendimento.</p></div><div class="booking-cta"><div class="mobile-total"><span>${h(s?.name || 'Escolha um serviço')}</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><button id="next" class="button primary" aria-busy="${busy}" ${busy || (step === 1 && !s) || (step === 2 && (loadingSlots || !booking.start)) ? 'disabled' : ''}>${busy ? 'Aguarde…' : step === 3 ? (session.user ? 'Confirmar agendamento' : 'Entrar e continuar') : 'Continuar'}${icon('arrow')}</button></div></aside>`;
+  return `<aside class="booking-summary" aria-label="Resumo da reserva"><div class="summary-content"><p class="eyebrow">SEU AGENDAMENTO</p><div class="summary-service"><span class="summary-icon">${icon('scissors')}</span><div><strong>${h(s?.name || 'Escolha seu serviço')}</strong><p>${s ? `${s.expected_minutes} min estimados` : 'Um tempo para cuidar de você.'}</p></div></div>${selected ? `<div class="summary-date">${icon('calendar')}<span>${h(dayLabel(booking.date))} <strong>às ${h(timeLabel(booking.start))}</strong></span></div>` : '<p class="summary-hint">Seu horário aparece aqui assim que você escolher.</p>'}<div class="summary-price"><span>Total do serviço</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><p class="payment-note">Pagamento no atendimento.</p></div><div class="booking-cta"><div class="mobile-total"><span>${h(s?.name || 'Escolha um serviço')}</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><button id="next" class="button primary" aria-busy="${busy}" ${busy || (step === 1 && !s) || (step === 2 && (loadingSlots || !booking.start)) ? 'disabled' : ''}>${busy ? 'Aguarde…' : step === 3 ? (writeBlocked() ? 'Visão de cliente' : session.user ? 'Confirmar agendamento' : 'Entrar e continuar') : 'Continuar'}${icon('arrow')}</button></div></aside>`;
 }
 function serviceStep() {
   return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">O que vamos fazer hoje?</h2><span>01 / 03</span></div><div class="service-list">${services.filter(s => !s.consultation).map(s => `<button class="service-card ${booking.service === s.id ? 'selected' : ''}" data-service="${s.id}" aria-pressed="${booking.service === s.id}"><span class="service-symbol">${icon('scissors')}</span><span class="service-info"><strong>${h(s.name)}</strong><span>${s.expected_minutes} min estimados</span></span><span class="service-value">${money(s.price_cents)}<span class="selection-dot">${booking.service === s.id ? icon('check') : ''}</span></span></button>`).join('')}</div><div class="consultation"><div><strong>Pensando em mudar o visual?</strong><p>Luzes e platinado, com avaliação do barbeiro.</p></div><button type="button" class="text-button" data-action="consult">Consultar ${icon('arrow')}</button></div></section>`;
@@ -87,15 +121,22 @@ function historyPage() {
 function accountPage() {
   return `${pageTitle('DO SEU JEITO', 'Minha conta.', 'Seus dados para a gente cuidar do seu atendimento.')}${errorBox(error)}${!session.user ? loginPanel('Vamos nos conhecer?') : `<div class="account-layout"><form id="account-form" class="panel form-stack"><h2>Dados de contato</h2><p class="account-email">${h(session.user.email)}</p>${profileFields()}<button class="button" ${busy ? 'disabled' : ''} aria-busy="${busy}">${busy ? 'Salvando…' : 'Salvar meus dados'}</button><p class="fine-print">O telefone serve como contato. Entrar na conta não comprova a posse desse número.</p></form><aside class="panel account-options"><h2>Sua experiência</h2><p>Agendamentos, remarcações e avisos ficam disponíveis na sua conta.</p>${session.user.admin ? '<button class="button secondary" data-action="admin">Abrir painel do barbeiro</button>' : ''}<button class="text-button danger" data-action="logout">Sair da minha conta</button></aside></div>`}`;
 }
+function previewBanner() {
+  return `<div class="preview-banner" role="status"><span>Você está vendo como cliente. Reservas ficam bloqueadas nesta visão.</span><button type="button" class="button secondary" data-action="exit-preview">Voltar ao painel</button></div>`;
+}
 function render(focus = false) {
   if (!session) return;
+  applyRouteRule();
   const current = route(); syncNav(current);
+  document.body.classList.toggle('admin-exclusive', isAdmin() && !clientPreview);
+  document.body.classList.toggle('client-preview', previewActive());
   document.querySelectorAll('.desktop-nav a').forEach(a => { if (a.hash === `#${current === 'painel' ? 'conta' : current}`) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   document.body.classList.toggle('has-booking-cta', current === 'agendar' && !success);
   if (current === 'painel') {
-    if (session.user?.admin) { renderAdmin(main, { api, services, today: session.today, refreshServices }); return; }
+    if (session.user?.admin) { renderAdmin(main, { api, services, today: session.today, refreshServices, onClientPreview: enterClientPreview, onLogout: () => { setClientPreview(false); return logout(); } }); return; }
     main.innerHTML = `${pageTitle('SAN FERNANDES', 'Painel do barbeiro.', 'Entre com a conta administrativa para acessar a agenda.')}${loginPanel('Acesso do barbeiro')}`;
   } else main.innerHTML = current === 'horarios' ? historyPage() : current === 'conta' ? accountPage() : bookingPage();
+  if (previewActive()) main.insertAdjacentHTML('afterbegin', previewBanner());
   if (import.meta.env.MODE === 'qa') main.insertAdjacentHTML('afterbegin', '<p class="qa-banner">Ambiente de teste · dados fictícios</p>');
   bind(); if (focus) setFocus();
 }
@@ -135,6 +176,7 @@ async function next() {
   error = '';
   if (step === 1) { if (!service()) return; step = 2; render(true); await loadSlots(); return; }
   if (step === 2) { if (loadingSlots || !booking.start) return; step = 3; render(true); return; }
+  if (writeBlocked()) { error = PREVIEW_WRITE_MESSAGE; render(true); return; }
   if (!session.user) { saveDraft(); await login(); return; }
   const form = main.querySelector('#booking-profile');
   if (form && !form.reportValidity()) return;
@@ -197,19 +239,22 @@ function bind() {
     if (input.name === 'price_notices') booking.price_notices = input.checked; else booking[input.name] = input.value;
   }));
   const account = main.querySelector('#account-form'); if (account) account.onsubmit = async e => {
-    e.preventDefault(); if (busy || !account.reportValidity()) return; capture(account); busy = true; error = ''; render();
+    e.preventDefault(); if (writeBlocked()) { error = PREVIEW_WRITE_MESSAGE; render(true); return; }
+    if (busy || !account.reportValidity()) return; capture(account); busy = true; error = ''; render();
     try { await api('profile', { name: booking.name, phone: booking.phone, price_notices: booking.price_notices }); await refreshSession(); toast('Seus dados foram salvos.'); }
     catch (e) { error = e.message; } finally { busy = false; render(); }
   };
   main.querySelectorAll('[data-cancel]').forEach(el => el.onclick = () => {
+    if (writeBlocked()) { toast(PREVIEW_WRITE_MESSAGE); return; }
     const a = history.appointments.find(a => a.id === el.dataset.cancel);
     modal('Cancelar este agendamento?', `<p>${h(a.service_name)}, ${h(dayLabel(a.start.slice(0, 10)))} às ${h(timeLabel(a.start))}.</p><p>Atendimentos concluídos ou com pagamentos precisam da aprovação do barbeiro.</p><button class="button danger-fill" type="submit">Cancelar agendamento</button>`, async () => { const result = await api('change', { id: a.id, action: 'cancel' }); toast(result.message); await loadHistory(); });
   });
   main.querySelectorAll('[data-reschedule]').forEach(el => el.onclick = () => {
+    if (writeBlocked()) { toast(PREVIEW_WRITE_MESSAGE); return; }
     reschedule = history.appointments.find(a => a.id === el.dataset.reschedule); success = null; booking.service = reschedule.service_id; booking.date = session.today; booking.start = ''; step = 2; error = ''; location.hash = 'agendar'; loadSlots();
   });
   const actions = {
-    consult: consultation, login, logout, new: resetBooking, calendar: exportCalendar,
+    consult: consultation, login, logout: () => { setClientPreview(false); return logout(); }, 'exit-preview': exitClientPreview, new: resetBooking, calendar: exportCalendar,
     admin: () => { location.hash = 'painel'; }, history: () => { if (route() === 'horarios') loadHistory(); else location.hash = 'horarios'; },
     back: () => { step = Math.max(1, step - 1); error = ''; render(true); if (step === 2) loadSlots(); },
     'edit-service': () => { if (reschedule) { toast('A remarcação mantém o serviço original.'); return; } step = 1; render(true); },
@@ -220,8 +265,8 @@ function bind() {
   main.querySelectorAll('[data-action]').forEach(el => el.onclick = async () => { try { await actions[el.dataset.action]?.(); } catch (e) { toast(e.message); } });
 }
 function chooseDate(day) { if (!day || day < session.today || day > session.horizon) return; const changed = day !== booking.date; booking.date = day; if (changed) { booking.start = ''; booking.request_key = crypto.randomUUID(); } error = ''; saveDraft(); loadSlots(); }
-window.addEventListener('hashchange', () => { error = ''; render(!document.activeElement?.closest('nav')); if (route() === 'horarios') loadHistory(); window.scrollTo({ top: 0, behavior: 'instant' }); });
-window.addEventListener('pageshow', e => { if (e.persisted) refreshSession().then(() => render()).catch(e => toast(e.message)); });
+window.addEventListener('hashchange', () => { error = ''; applyRouteRule(); render(!document.activeElement?.closest('nav')); if (route() === 'horarios') loadHistory(); window.scrollTo({ top: 0, behavior: 'instant' }); });
+window.addEventListener('pageshow', e => { if (e.persisted) refreshSession().then(() => { applyRouteRule(); render(); }).catch(e => toast(e.message)); });
 async function init() {
   try {
     await Promise.all([refreshSession(), refreshServices()]);
@@ -229,13 +274,10 @@ async function init() {
     if (booking.service && !service()) { booking.service = null; booking.start = ''; }
     if (booking.service && booking.start) step = 3;
     document.body.classList.remove('access-locked');
-    // Barbeiro cai direto no painel ao abrir o site ou voltar do login,
-    // sem prender a navegação manual depois (ver landing.js). replaceState
-    // evita que o botão voltar caia de novo na agenda e redisparasse a
-    // regra num próximo carregamento sem intenção.
-    if (shouldLandOnPanel({ admin: session.user?.admin, hash: location.hash, loginReturn })) {
-      window.history.replaceState({}, document.title, `${location.pathname}${location.search}#painel`);
-    }
+    // Barbeiro só vê o painel (ver landing.js): raiz, retorno de login e
+    // qualquer rota de cliente fora da prévia caem no painel.
+    // window.history, não o history local da lista de horários.
+    applyRouteRule();
     render(); if (route() === 'horarios') await loadHistory();
   } catch (e) {
     const restricted = [401, 403].includes(e.status);
