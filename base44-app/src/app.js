@@ -234,7 +234,7 @@ async function init() {
     // evita que o botão voltar caia de novo na agenda e redisparasse a
     // regra num próximo carregamento sem intenção.
     if (shouldLandOnPanel({ admin: session.user?.admin, hash: location.hash, loginReturn })) {
-      history.replaceState({}, document.title, `${location.pathname}${location.search}#painel`);
+      window.history.replaceState({}, document.title, `${location.pathname}${location.search}#painel`);
     }
     render(); if (route() === 'horarios') await loadHistory();
   } catch (e) {

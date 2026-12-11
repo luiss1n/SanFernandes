@@ -24,3 +24,10 @@ test('cliente e visitante nunca são redirecionados', () => {
     assert.equal(shouldLandOnPanel({ admin: undefined, hash, loginReturn: false }), false, hash);
   }
 });
+
+test('app.js usa window.history (history local é a lista de horários)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.match(source, /window\.history\.replaceState/);
+  assert.doesNotMatch(source, /(?<!window\.)\bhistory\.replaceState/);
+});
