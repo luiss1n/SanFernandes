@@ -8,8 +8,8 @@
 // com service role, valida o backup e grava com CAS. A restauração direta na
 // entidade não funciona pelo `exec`: a RLS devolve lista vazia ao cliente do
 // usuário e não há service token disponível (ensaio S6, 10/12/2026).
-// Limite: a requisição total precisa ficar abaixo dos 16 KB do entry.ts.
-// Backups maiores seguem sem via de restauração até decisão em contrário.
+// Limite: a requisição total precisa ficar abaixo de 1 MB (limite geral
+// do entry.ts, subido em 11/12/2026, opção A).
 const file = Deno.env.get('BACKUP_FILE');
 if (!file) throw new Error('Defina BACKUP_FILE com o caminho do backup JSON.');
 const backup = JSON.parse(await Deno.readTextFile(file));
@@ -20,8 +20,8 @@ const user = await base44.auth.me();
 if (user.role !== 'admin') throw new Error('Somente a conta do barbeiro pode restaurar o backup.');
 
 const body = JSON.stringify({ action: 'restore', data: { backup, confirm: true } });
-if (body.length > 15500) {
-  throw new Error(`Backup grande demais para a função (${body.length} bytes; limite de 16 KB). Nenhuma via de restauração existe hoje para este tamanho.`);
+if (body.length > 1048000) {
+  throw new Error(`Backup grande demais para a função (${body.length} bytes; limite de 1 MB).`);
 }
 const res = await base44.functions.invoke('barber', { action: 'restore', data: { backup, confirm: true } });
 const result = res.data;

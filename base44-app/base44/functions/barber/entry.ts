@@ -11,7 +11,11 @@ export default async function (req: Request): Promise<Response> {
   try {
     if (req.method !== 'POST') return Response.json({ error: 'Use POST.' }, { status: 405 });
     const raw = await req.text();
-    if (raw.length > 16000) return Response.json({ error: 'Solicitação muito grande.' }, { status: 413 });
+    // Limite geral de 1 MB (decisão de 11/12/2026, opção A, validado no
+    // staging com backup sintético de ~600 KB): o restore de backup
+    // precisa caber conforme o histórico cresce. O rate limit do S10
+    // continua valendo logo abaixo, inclusive para anônimo.
+    if (raw.length > 1048576) return Response.json({ error: 'Solicitação muito grande.' }, { status: 413 });
     const { action, data = {} } = JSON.parse(raw);
     // S10: limite por IP antes da autenticação (vale também para anônimo).
     const WRITE_ACTIONS = new Set(['reserve', 'adminReserve', 'change', 'adminChange', 'payment', 'profile', 'service', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'backup', 'restore', 'setup']);
