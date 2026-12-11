@@ -5,7 +5,7 @@ import { checkRateLimit } from '../../shared/rate-limit.js';
 import { RuleError, seed } from '../../shared/domain.js';
 import { enforceAccess } from '../../shared/access.js';
 
-// Redeploy forçado em 10/12/2026 para reverter o ACCESS_MODE=owner_only.
+// Redeploy forçado em 11/12/2026 para publicar: ACCESS_MODE=public.
 
 export default async function (req: Request): Promise<Response> {
   try {
