@@ -5,8 +5,9 @@ import { maskPhone, formatPhone, phoneDigits } from '../src/phone.js';
 test('máscara formata (XX) XXXXX-XXXX progressivamente', () => {
   assert.equal(maskPhone(''), '');
   assert.equal(maskPhone('3'), '(3');
+  assert.equal(maskPhone('35'), '(35)');
   assert.equal(maskPhone('359'), '(35) 9');
-  assert.equal(maskPhone('3599879'), '(35) 99879');
+  assert.equal(maskPhone('3599834'), '(35) 99834-');
   assert.equal(maskPhone('35998796701'), '(35) 99879-6701');
 });
 

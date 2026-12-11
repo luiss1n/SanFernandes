@@ -4,7 +4,7 @@ import { attachGlassNav } from './glass-nav.js';
 import { h, money, dayLabel, timeLabel, icon, statusLabel, toast, modal } from './ui.js';
 import { renderAdmin } from './admin.js';
 import { shouldRedirectToPanel, showClientNav, clientWriteBlocked } from './landing.js';
-import { maskPhone, formatPhone } from './phone.js';
+import { attachPhoneMask, formatPhone } from './phone.js';
 
 // Capturado antes de qualquer chamada à API: o SDK consome o ?code= do
 // retorno do Google e limpa a URL, então depois não dá para distinguir
@@ -228,10 +228,12 @@ function bind() {
   main.querySelectorAll('[data-slot]').forEach(el => el.onclick = () => { const nextStart = el.dataset.slot; if (nextStart !== booking.start) booking.request_key = crypto.randomUUID(); booking.start = nextStart; error = ''; saveDraft(); render(); main.querySelector(`[data-slot="${CSS.escape(booking.start)}"]`)?.focus({ preventScroll: true }); });
   const nextButton = main.querySelector('#next'); if (nextButton) nextButton.onclick = next;
   const other = main.querySelector('#other'); if (other) other.onchange = () => { capture(main.querySelector('#booking-profile')); booking.other = other.checked; booking.request_key = crypto.randomUUID(); render(); if (booking.other) main.querySelector('#attendee')?.focus(); else main.querySelector('#other')?.focus(); };
-  main.querySelectorAll('input[name]').forEach(input => input.addEventListener('input', () => {
-    if (input.name === 'phone') input.value = maskPhone(input.value);
-    if (input.name === 'price_notices') booking.price_notices = input.checked; else booking[input.name] = input.value;
-  }));
+  main.querySelectorAll('input[name]').forEach(input => {
+    if (input.name === 'phone') attachPhoneMask(input, value => { booking.phone = value; });
+    else input.addEventListener('input', () => {
+      if (input.name === 'price_notices') booking.price_notices = input.checked; else booking[input.name] = input.value;
+    });
+  });
   const account = main.querySelector('#account-form'); if (account) account.onsubmit = async e => {
     e.preventDefault(); if (writeBlocked()) { error = PREVIEW_WRITE_MESSAGE; render(true); return; }
     if (busy || !account.reportValidity()) return; capture(account); busy = true; error = ''; render();
