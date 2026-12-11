@@ -70,7 +70,9 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('#next').click();
     await page.locator('#date').waitFor();
     await page.locator('.availability[aria-busy="false"]').waitFor();
-    assert.equal(await page.locator('#date').evaluate(input => getComputedStyle(input).opacity), '1', 'O campo de data deve permanecer visível para edição e fallback nativo');
+    const dateBox = await page.locator('#date').boundingBox();
+    const buttonBox = await page.locator('.date-button').boundingBox();
+    assert(dateBox && buttonBox && Math.abs(dateBox.width - buttonBox.width) <= 2 && Math.abs(dateBox.height - buttonBox.height) <= 2, 'O campo de data deve cobrir o botão inteiro para abrir o seletor nativo em qualquer navegador');
     await page.locator('#date').evaluate(input => {
       const openPicker = input.showPicker.bind(input);
       window.datePickerOpens = 0;
