@@ -82,9 +82,23 @@ function monthSummary(s, day) {
   const received = ref => s.payments.filter(p => inMonth(p.received_at, ref));
   const monthPayments = received(month);
   const received_cents = monthPayments.reduce((sum, p) => sum + p.amount, 0);
-  const completed_count = s.appointments.filter(a => a.status === 'completed' && inMonth(a.start, month)).length;
+  const completed = s.appointments.filter(a => a.status === 'completed' && inMonth(a.start, month));
+  const completed_count = completed.length;
   const by_method = { pix: 0, cash: 0, card: 0 };
   for (const p of monthPayments) if (p.method in by_method) by_method[p.method] += p.amount;
+  // Ranking por nome gravado no atendimento (service_name): renomear o
+  // serviço no catálogo não reescreve o histórico do mês.
+  const serviceCounts = new Map();
+  const hourCounts = new Map();
+  for (const a of completed) {
+    serviceCounts.set(a.service_name, (serviceCounts.get(a.service_name) || 0) + 1);
+    const hour = `${timeOf(a.start).slice(0, 2)}:00`;
+    hourCounts.set(hour, (hourCounts.get(hour) || 0) + 1);
+  }
+  const top_services = [...serviceCounts].map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'pt-BR')).slice(0, 3);
+  const peak = [...hourCounts].map(([hour, count]) => ({ hour, count }))
+    .sort((a, b) => b.count - a.count || a.hour.localeCompare(b.hour))[0] || null;
   return {
     month,
     previous_month: previous,
@@ -93,7 +107,55 @@ function monthSummary(s, day) {
     completed_count,
     average_ticket_cents: completed_count ? Math.round(received_cents / completed_count) : null,
     by_method,
+    top_services,
+    peak_hour: peak,
   };
+}
+// Diferença em dias de calendário entre duas datas YYYY-MM-DD (já no fuso
+// de São Paulo via dayOf); meio-dia UTC evita qualquer efeito de horário.
+const dayDiff = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
+function addDays(day, count) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + count)).toISOString().slice(0, 10);
+}
+// Próximos 7 dias a partir de hoje (não do dia selecionado no painel):
+// quantos atendimentos valem (confirmado/pendente/concluído) e quanto
+// somam. Cancelado e falta ficam fora da contagem e do previsto.
+function weekSummary(s, now) {
+  const today = dayOf(now);
+  return Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(today, i);
+    const list = s.appointments.filter(a => dayOf(a.start) === date && ['confirmed', 'pending', 'completed'].includes(a.status));
+    return { date, appointments_count: list.length, expected_cents: list.reduce((sum, a) => sum + a.price_cents, 0) };
+  });
+}
+// Clientes sumidos: sem atendimento concluído há mais de 30 dias. O vínculo
+// é por customer_id ou, em atendimento manual órfão (customer_id null), pelo
+// telefone igual ao do cadastro. Quem nunca concluiu entra se não tem nenhum
+// atendimento não-cancelado ou se o mais recente foi há mais de 30 dias —
+// atendimento futuro não-cancelado segura o cliente fora da lista. Não há
+// data de cadastro no estado, então nada é inventado: last_completed_at e
+// days_since são null para quem nunca concluiu.
+function awayCustomers(s, now) {
+  const today = dayOf(now);
+  const eligible = [];
+  for (const c of s.customers) {
+    const mine = s.appointments.filter(a => a.customer_id === c.id || (a.customer_id === null && a.phone === c.phone));
+    const lastCompleted = mine.filter(a => a.status === 'completed').sort((a, b) => b.start.localeCompare(a.start))[0] || null;
+    const days_since = lastCompleted ? dayDiff(dayOf(lastCompleted.start), today) : null;
+    let away;
+    if (lastCompleted) away = days_since > 30;
+    else {
+      const recent = mine.filter(a => a.status !== 'cancelled').sort((a, b) => b.start.localeCompare(a.start))[0] || null;
+      away = !recent || dayDiff(dayOf(recent.start), today) > 30;
+    }
+    if (away) eligible.push({ id: c.id, name: c.name, phone: c.phone, last_completed_at: lastCompleted?.start || null, days_since });
+  }
+  eligible.sort((a, b) => (a.days_since === null ? 0 : 1) - (b.days_since === null ? 0 : 1)
+    || (b.days_since || 0) - (a.days_since || 0)
+    || a.name.localeCompare(b.name, 'pt-BR')
+    || String(a.id).localeCompare(String(b.id)));
+  return { total: eligible.length, customers: eligible.slice(0, 10) };
 }
 const visible = (s, a, now) => ({ ...a, status: a.status === 'pending' && Date.parse(a.start) <= now.getTime() ? 'confirmed' : a.status, paid_cents: paid(s, a.id), change_pending: s.requests.some(r => r.appointment_id === a.id && r.status === 'pending') });
 function futureCount(s, number, now, exclude) {
@@ -333,7 +395,9 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const day = date(data.date);
     const appointments = s.appointments.filter(a => dayOf(a.start) === day).sort((a, b) => a.start.localeCompare(b.start)).map(a => visible(s, a, now));
     const payments = s.payments.filter(p => dayOf(p.received_at) === day);
-    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), month: monthSummary(s, day), customers: s.customers, services: s.services });
+    const day_by_method = { pix: 0, cash: 0, card: 0 };
+    for (const p of payments) if (p.method in day_by_method) day_by_method[p.method] += p.amount;
+    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), day_by_method, week: weekSummary(s, now), away_customers: awayCustomers(s, now), month: monthSummary(s, day), customers: s.customers, services: s.services });
   }
   if (action === 'decide') {
     const r = s.requests.find(r => r.id === data.id && r.status === 'pending');

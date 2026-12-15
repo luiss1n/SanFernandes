@@ -302,3 +302,11 @@ async function init() {
   }
 }
 init();
+// PWA: service worker mínimo (ver public/sw.js) só em produção, depois do
+// load para não competir com a abertura da agenda. Falha de registro não
+// pode quebrar o app — sem SW, ele segue funcionando no navegador.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

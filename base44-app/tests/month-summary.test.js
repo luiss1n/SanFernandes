@@ -29,6 +29,7 @@ test('mês vazio: zeros, ticket null e comparativo zerado', () => {
     received_cents: 0, previous_received_cents: 0,
     completed_count: 0, average_ticket_cents: null,
     by_method: { pix: 0, cash: 0, card: 0 },
+    top_services: [], peak_hour: null,
   });
 });
 
