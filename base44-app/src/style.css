@@ -40,3 +40,17 @@
   .preview-banner{font-size:12px}
   .preview-banner .button{width:100%}
 }
+
+/* Próximo atendimento em destaque no topo do painel. */
+.next-card{background:#141416;color:#f6f6f4;border-radius:18px;padding:22px;margin-bottom:28px}
+.next-card .eyebrow{color:#a8a8ad;margin-bottom:6px}
+.next-hour{display:block;font-family:Space,sans-serif;font-size:48px;font-weight:600;letter-spacing:-2px;line-height:1.05}
+.next-who{font-size:14px;margin-top:6px;overflow-wrap:anywhere}
+.next-pill{display:inline-block;background:var(--blue);color:white;border-radius:99px;padding:5px 12px;font-size:11px;font-weight:700;margin-top:12px}
+.next-actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.next-actions .button{background:#f6f6f4;border-color:#f6f6f4;color:#141416;flex:1;min-width:140px}
+.next-actions .button.secondary{background:transparent;border-color:#3a3a3e;color:#f6f6f4}
+@media(max-width:767px){.next-card{padding:18px}.next-hour{font-size:42px}}
+.next-card{position:relative}
+.next-close{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:50%;background:transparent;color:#a8a8ad;font-size:24px;line-height:1;display:grid;place-items:center}
+.next-close:hover{color:#f6f6f4;background:#26262a}

@@ -127,7 +127,7 @@ function render(focus = false) {
   document.querySelectorAll('.desktop-nav a').forEach(a => { if (a.hash === `#${current === 'painel' ? 'conta' : current}`) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   document.body.classList.toggle('has-booking-cta', current === 'agendar' && !success);
   if (current === 'painel') {
-    if (session.user?.admin) { renderAdmin(main, { api, services, today: session.today, refreshServices, onClientPreview: enterClientPreview, onLogout: () => { setClientPreview(false); return logout(); } }); return; }
+    if (session.user?.admin) { renderAdmin(main, { api, services, today: session.today, ownerName: session.user.name?.trim().split(/\s+/)[0], refreshServices, onClientPreview: enterClientPreview, onLogout: () => { setClientPreview(false); return logout(); } }); return; }
     main.innerHTML = `${pageTitle('SAN FERNANDES', 'Painel do barbeiro.', 'Entre com a conta administrativa para acessar a agenda.')}${loginPanel('Acesso do barbeiro')}`;
   } else main.innerHTML = current === 'horarios' ? historyPage() : current === 'conta' ? accountPage() : bookingPage();
   if (previewActive()) main.insertAdjacentHTML('afterbegin', previewBanner());
