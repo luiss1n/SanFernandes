@@ -62,3 +62,46 @@
 .period:after{content:'';flex:1;height:1px;background:var(--line)}
 .slot{border-radius:12px;font-weight:700}
 @media(max-width:767px){.slots{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.slot{min-height:56px;font-size:15px}}
+
+/* Lote 4: rodapé simples, serviços refinados, confirmação e busca. */
+.site-footer{max-width:1200px;margin:0 auto;padding:34px 40px 44px;border-top:1px solid var(--line);text-align:center}
+.admin-exclusive .site-footer{display:none}
+.footer-seal{width:54px;height:54px;stroke-width:2.2}
+.footer-eyebrow{font-size:9px;font-weight:700;letter-spacing:4.2px;color:var(--muted);margin-top:12px}
+.footer-name{font-family:Space,sans-serif;font-size:19px;font-weight:600;letter-spacing:-.5px;margin-top:3px}
+.footer-contact{font-size:12px;color:var(--muted);line-height:1.7;margin-top:12px}
+.footer-whatsapp{display:inline-flex;align-items:center;gap:9px;background:#1faa55;color:white;border-radius:99px;padding:13px 22px;font-size:13px;font-weight:700;margin-top:18px;min-height:48px}
+.footer-whatsapp svg{width:20px;height:20px}
+.service-card{border-radius:16px;padding:20px;min-height:96px}
+.service-card.selected{border-color:var(--blue);background:var(--blue-bg);box-shadow:inset 0 0 0 1px var(--blue)}
+.service-symbol{height:52px;width:52px;border-radius:14px}
+.service-symbol svg{width:26px;height:26px}
+.service-info strong{font-size:16px}
+.service-value{font-size:19px;font-weight:600}
+.selection-dot{width:22px;height:22px}
+.success-card{text-align:center;margin:0 auto;padding:48px 40px}
+.success-mark{width:72px;height:72px;margin:0 auto 18px}
+.success-mark svg{width:34px;height:34px}
+.success-card .eyebrow{margin-bottom:8px}
+.success-card h2{font-size:30px;margin:0 0 14px}
+.success-detail{font-size:14px;color:var(--muted);line-height:1.7;margin-top:16px}
+.success-detail strong{color:var(--ink);font-size:16px}
+.success-price{font-size:38px;margin:16px 0 6px}
+.success-pay{font-size:12px;color:var(--muted)}
+.success-pending{font-size:12px;color:#795300;background:#fff4db;border-radius:10px;padding:12px 14px;margin-top:16px;line-height:1.6}
+.success-actions{display:grid;gap:10px;margin-top:26px}
+.success-actions .button{width:100%}
+.customer-search{display:grid;gap:8px;margin:16px 0 6px}
+.customer-search input{font-size:16px}
+.customer-count{font-size:11px;color:var(--muted)}
+.customer-empty{font-size:13px;color:var(--muted);padding:16px 0}
+@media(max-width:767px){
+  .site-footer{padding:28px 20px calc(128px + env(safe-area-inset-bottom,0px))}
+  .has-booking-cta .site-footer{padding-bottom:calc(220px + env(safe-area-inset-bottom,0px))}
+  .service-card{padding:17px 15px;min-height:92px;gap:13px}
+  .service-symbol{height:48px;width:48px;border-radius:13px}
+  .service-info strong{font-size:15px}
+  .service-value{font-size:17px;gap:10px}
+  .success-card{padding:36px 22px}
+  .success-card h2{font-size:26px}
+}

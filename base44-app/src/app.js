@@ -1,7 +1,7 @@
 import './style.css';
 import { api, login, logout } from './api.js';
 import { attachGlassNav } from './glass-nav.js';
-import { h, money, dayLabel, timeLabel, icon, statusLabel, toast, modal } from './ui.js';
+import { h, money, dayLabel, timeLabel, icon, serviceIcon, statusLabel, toast, modal } from './ui.js';
 import { renderAdmin } from './admin.js';
 import { shouldRedirectToPanel, showClientNav, clientWriteBlocked } from './landing.js';
 import { attachPhoneMask, formatPhone } from './phone.js';
@@ -77,7 +77,7 @@ function summary() {
   return `<aside class="booking-summary" aria-label="Resumo da reserva"><div class="summary-content"><p class="eyebrow">SEU AGENDAMENTO</p><div class="summary-service"><span class="summary-icon">${icon('scissors')}</span><div><strong>${h(s?.name || 'Escolha seu serviço')}</strong><p>${s ? `${s.expected_minutes} min estimados` : 'Um tempo para cuidar de você.'}</p></div></div>${selected ? `<div class="summary-date">${icon('calendar')}<span>${h(dayLabel(booking.date))} <strong>às ${h(timeLabel(booking.start))}</strong></span></div>` : '<p class="summary-hint">Seu horário aparece aqui assim que você escolher.</p>'}<div class="summary-price"><span>Total do serviço</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><p class="payment-note">Pagamento no atendimento.</p></div><div class="booking-cta"><div class="mobile-total"><span>${h(s?.name || 'Escolha um serviço')}</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><button id="next" class="button primary" aria-busy="${busy}" ${busy || (step === 1 && !s) || (step === 2 && (loadingSlots || !booking.start)) ? 'disabled' : ''}>${busy ? 'Aguarde…' : step === 3 ? (writeBlocked() ? 'Visão de cliente' : session.user ? 'Confirmar agendamento' : 'Entrar e continuar') : 'Continuar'}${icon('arrow')}</button></div></aside>`;
 }
 function serviceStep() {
-  return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">O que vamos fazer hoje?</h2><span>01 / 03</span></div><div class="service-list">${services.filter(s => !s.consultation).map(s => `<button class="service-card ${booking.service === s.id ? 'selected' : ''}" data-service="${s.id}" aria-pressed="${booking.service === s.id}"><span class="service-symbol">${icon('scissors')}</span><span class="service-info"><strong>${h(s.name)}</strong><span>${s.expected_minutes} min estimados</span></span><span class="service-value">${money(s.price_cents)}<span class="selection-dot">${booking.service === s.id ? icon('check') : ''}</span></span></button>`).join('')}</div><div class="consultation"><div><strong>Pensando em mudar o visual?</strong><p>Luzes e platinado, com avaliação do barbeiro.</p></div><button type="button" class="text-button" data-action="consult">Consultar ${icon('arrow')}</button></div></section>`;
+  return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">O que vamos fazer hoje?</h2><span>01 / 03</span></div><div class="service-list">${services.filter(s => !s.consultation).map(s => `<button class="service-card ${booking.service === s.id ? 'selected' : ''}" data-service="${s.id}" aria-pressed="${booking.service === s.id}"><span class="service-symbol">${icon(serviceIcon(s.name))}</span><span class="service-info"><strong>${h(s.name)}</strong><span>${s.expected_minutes} min estimados</span></span><span class="service-value">${money(s.price_cents)}<span class="selection-dot">${booking.service === s.id ? icon('check') : ''}</span></span></button>`).join('')}</div><div class="consultation"><div><strong>Pensando em mudar o visual?</strong><p>Luzes e platinado, com avaliação do barbeiro.</p></div><button type="button" class="text-button" data-action="consult">Consultar ${icon('arrow')}</button></div></section>`;
 }
 function dateRail() {
   const start = new Date(`${booking.date || session.today}T12:00:00Z`);
@@ -103,7 +103,7 @@ function confirmStep() {
   return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">Tudo certo para reservar?</h2><span>03 / 03</span></div><div class="review-card"><div>${icon('scissors')}<span><strong>${h(s?.name)}</strong><small>${s?.expected_minutes} min estimados · ${money(s?.price_cents)}</small></span><button class="text-button" data-action="edit-service">Alterar</button></div><div>${icon('calendar')}<span><strong>${h(dayLabel(booking.date))}</strong><small>às ${h(timeLabel(booking.start))}</small></span><button class="text-button" data-action="edit-date">Alterar</button></div></div>${!session.user ? '<div class="login-note"><h3>Entre para confirmar seu horário.</h3><p>Seu serviço e horário ficam salvos enquanto você entra na conta.</p></div>' : !session.customer ? `<form id="booking-profile" class="form-stack"><h3>Como podemos falar com você?</h3>${profileFields()}</form>` : `<div class="customer-note">${icon('user')}<div><strong>${h(session.customer.name)}</strong><p>${h(formatPhone(session.customer.phone))}</p></div></div>`}<label class="checkbox"><input id="other" type="checkbox" ${booking.other ? 'checked' : ''}>Estou agendando para outra pessoa</label>${booking.other ? `<label>Nome de quem será atendido<input name="attendee" id="attendee" required minlength="2" maxlength="120" autocomplete="off" value="${h(booking.attendee)}" placeholder="Nome da pessoa"></label>` : ''}<p class="fine-print">O horário será conferido novamente ao confirmar. Um segundo agendamento futuro depende da aprovação do barbeiro.</p></section>`;
 }
 function bookingPage() {
-  if (success) return `${pageTitle('BEM CUIDADO, DO COMEÇO AO FIM', 'Seu horário está reservado.', 'Você encontra os detalhes e pode acompanhar alterações em Meus horários.')}<section class="success-card"><span class="success-mark">${icon('check')}</span><span class="badge ${success.status}">${statusLabel[success.status]}</span><h2>${h(success.service_name)}</h2><p>${h(dayLabel(success.start.slice(0, 10)))} às ${h(timeLabel(success.start))}</p><strong class="success-price">${money(success.price_cents)}</strong>${success.status === 'pending' ? '<p>O barbeiro pode recusar esta segunda reserva até o início do atendimento.</p>' : ''}<div class="actions"><button class="button" data-action="history">Ver meus horários</button><button class="button secondary" data-action="new">Agendar novamente</button><button class="text-button" data-action="calendar">Adicionar ao calendário</button></div></section>`;
+  if (success) return `<section class="success-card" aria-labelledby="success-title"><span class="success-mark">${icon('check')}</span><p class="eyebrow">HORÁRIO RESERVADO</p><h2 id="success-title" tabindex="-1">Seu horário está reservado.</h2><span class="badge ${success.status}">${statusLabel[success.status]}</span><p class="success-detail"><strong>${h(success.service_name)}</strong><br>${h(dayLabel(success.start.slice(0, 10)))} às ${h(timeLabel(success.start))}</p><strong class="success-price">${money(success.price_cents)}</strong><p class="success-pay">Pague na barbearia, Pix, dinheiro ou cartão.</p>${success.status === 'pending' ? '<p class="success-pending">O barbeiro pode recusar esta segunda reserva até o início do atendimento.</p>' : ''}<div class="success-actions"><button class="button" data-action="calendar">${icon('calendar')} Adicionar ao calendário</button><button class="button secondary" data-action="history">Ver meus horários</button><button class="text-button" data-action="new">Agendar novamente</button></div></section>`;
   return `${pageTitle('FEITO PARA O SEU TEMPO', 'Agende seu próximo<br><span>corte de cabelo.</span>', 'Escolha seu serviço. Encontre seu horário. Deixe o resto com a gente.')}<div class="flow-progress" aria-label="Etapas do agendamento">${['Serviço', 'Horário', 'Confirmar'].map((label, i) => `<button data-step="${i + 1}" ${i + 1 > step || busy ? 'disabled' : ''} ${i + 1 === step ? 'aria-current="step"' : ''}><span>${i + 1 < step ? icon('check') : `0${i + 1}`}</span>${label}</button>`).join('')}</div><div class="booking-layout"><div>${step > 1 ? `<button class="back text-button" data-action="back">${icon('back')}Voltar</button>` : ''}${errorBox(error)}${step === 1 ? serviceStep() : step === 2 ? slotStep() : confirmStep()}</div>${summary()}</div><p class="hours-note">Segunda a sábado · Inícios das 9h às 18h30 · Pausa para almoço</p>`;
 }
 function loginPanel(label) {
@@ -118,8 +118,26 @@ function accountPage() {
 function previewBanner() {
   return `<div class="preview-banner" role="status"><span>Você está vendo como cliente. Reservas ficam bloqueadas nesta visão.</span><button type="button" class="button secondary" data-action="exit-preview">Voltar ao painel</button></div>`;
 }
+
+// Rodapé simples da página do cliente. Número, endereço e horário vêm de
+// variáveis de ambiente; sem dado configurado, a parte não aparece.
+function siteFooter() {
+  const number = (import.meta.env.VITE_BARBER_WHATSAPP || '').replace(/\D/g, '');
+  const address = (import.meta.env.VITE_BARBER_ADDRESS || '').trim();
+  const hours = (import.meta.env.VITE_BARBER_HOURS || '').trim();
+  const contact = [address, hours].filter(Boolean).map(h).join('<br>');
+  return `<svg class="brand-seal footer-seal" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><circle cx="40" cy="40" r="30" class="brand-seal-ring"/><circle cx="29" cy="52" r="6"/><circle cx="29" cy="30" r="6"/><path d="M34 48 58 26"/><path d="M34 34 58 56"/></svg><p class="footer-eyebrow">BARBEARIA</p><p class="footer-name">SAN FERNANDES</p>${contact ? `<p class="footer-contact">${contact}</p>` : ''}${number ? `<a class="footer-whatsapp" href="https://wa.me/${number}?text=${encodeURIComponent('Olá! Quero agendar um horário.')}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Nos chame no WhatsApp</a>` : ''}`;
+}
+function ensureFooter() {
+  if (document.querySelector('.site-footer')) return;
+  const footer = document.createElement('footer');
+  footer.className = 'site-footer';
+  footer.innerHTML = siteFooter();
+  main.after(footer);
+}
 function render(focus = false) {
   if (!session) return;
+  ensureFooter();
   applyRouteRule();
   const current = route(); syncNav(current);
   document.body.classList.toggle('admin-exclusive', isAdmin() && !clientPreview);
