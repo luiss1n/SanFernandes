@@ -22,7 +22,7 @@ function monthSection(month) {
   const extras = top.length || peak ? `<div class="month-extras">${top.length ? `<div class="month-top"><h3>Serviços mais procurados</h3><ol>${top.map((s, i) => `<li><span>${i + 1}.</span> ${h(s.name)} <small>· ${Number(s.count) || 0} ${Number(s.count) === 1 ? 'atendimento' : 'atendimentos'}</small></li>`).join('')}</ol></div>` : ''}${peak}</div>` : '';
   return `<section class="month-summary" aria-label="Resumo do mês"><div class="month-heading"><h2>Resumo do mês</h2><div class="month-heading-side"><span>${h(label)}</span>${waButton(monthShareLink(month, label), 'Compartilhar no WhatsApp')}</div></div><div class="month-metrics"><article><span>Recebido no mês</span><strong>${money(month.received_cents)}</strong><small>${h(comparison)}</small></article><article><span>Atendimentos concluídos</span><strong>${month.completed_count}</strong><small>Concluídos neste mês</small></article><article><span>Ticket médio</span><strong>${month.average_ticket_cents === null ? '—' : money(month.average_ticket_cents)}</strong><small>Recebido por atendimento concluído</small></article><article><span>Mês anterior</span><strong>${money(month.previous_received_cents)}</strong><small>Recebido no mês anterior</small></article></div><div class="month-methods">${methods}</div>${extras}</section>`;
 }
-const customerRow = c => `<div class="management-row"><div><strong>${h(c.name)}</strong><p>${h(c.email)} · ${h(formatPhone(c.phone))}</p></div><button class="text-button ${c.blocked ? '' : 'danger'}" data-customer="${h(c.id)}" data-blocked="${!c.blocked}">${c.blocked ? 'Liberar reservas' : 'Bloquear novas reservas'}</button></div>`;
+const customerRow = c => `<div class="management-row"><div><strong>${h(c.name)}</strong><p>${h(c.email)} · ${h(formatPhone(c.phone))}</p></div><div class="actions"><button class="text-button ${c.blocked ? '' : 'danger'}" data-customer="${h(c.id)}" data-blocked="${!c.blocked}">${c.blocked ? 'Liberar reservas' : 'Bloquear novas reservas'}</button><button class="text-button danger" data-customer-delete="${h(c.id)}">Excluir dados</button></div></div>`;
 const customerCount = (shown, total) => shown === total ? `${total} ${total === 1 ? 'cliente' : 'clientes'}` : `${shown} de ${total} clientes`;
 // Botão de WhatsApp reutilizável; href null (telefone inválido) não renderiza.
 const waButton = (href, label, extra = '') => href ? `<a class="wa-button ${extra}" href="${h(href)}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')}<span>${h(label)}</span></a>` : '';
@@ -137,13 +137,24 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       const blocked = el.dataset.blocked === 'true';
       modal(blocked ? 'Bloquear novas reservas deste cliente?' : 'Liberar reservas deste cliente?', `<p>Os agendamentos já existentes serão mantidos.</p><button class="button ${blocked ? 'danger-fill' : ''}" type="submit">${blocked ? 'Bloquear novas reservas' : 'Liberar reservas'}</button>`, () => act('customerBlock', { id: el.dataset.customer, blocked }));
     });
+    const bindCustomerDelete = () => guarded('[data-customer-delete]', el => {
+      const c = data.customers.find(c => c.id === el.dataset.customerDelete);
+      if (!c) return;
+      modal('Excluir os dados deste cliente?', `<p><strong>${h(c.name)}</strong> · ${h(formatPhone(c.phone))}</p><p>O cadastro será apagado e os atendimentos antigos ficarão anônimos (“Cliente removido”, sem telefone nem e-mail), mantendo só valores e datas para o caixa. <strong>Isso não tem volta.</strong></p><p>Se houver atendimento futuro ativo, a exclusão é recusada: cancele antes.</p><div class="form-stack"><label>Para confirmar, digite o nome do cliente<input name="confirm_name" autocomplete="off" required placeholder="${h(c.name)}"></label><button class="button danger-fill" type="submit">Excluir dados para sempre</button></div>`, async values => {
+        const result = await api('customerDelete', { id: c.id, confirm_name: values.get('confirm_name') });
+        toast(result.message || 'Dados do cliente excluídos.');
+        await refresh();
+      });
+    });
     bindCustomers();
+    bindCustomerDelete();
     const searchInput = root.querySelector('#customer-search');
     if (searchInput) searchInput.addEventListener('input', () => {
       const found = filterCustomers(data.customers, searchInput.value);
       root.querySelector('#customer-count').textContent = customerCount(found.length, data.customers.length);
       root.querySelector('#customer-list').innerHTML = found.length ? found.map(customerRow).join('') : '<p class="customer-empty">Nenhum cliente encontrado para essa busca.</p>';
       bindCustomers();
+      bindCustomerDelete();
     });
     guarded('[data-service-edit]', el => {
       const s = services.find(s => s.id === Number(el.dataset.serviceEdit));

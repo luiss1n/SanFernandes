@@ -228,7 +228,10 @@ function validateBackup(p) {
   const customerIds = new Set(p.customers.map(c => c.id));
   for (const a of p.appointments) {
     if (!isObj(a)) fail('Backup inválido: agendamento inválido.', 400);
-    if (!isId(a.id) || !isId(a.created_by) || typeof a.phone !== 'string' || !a.phone || typeof a.attendee !== 'string' || !a.attendee.trim()) fail('Backup inválido: agendamento incompleto.', 400);
+    if (!isId(a.id) || !isId(a.created_by) || typeof a.phone !== 'string' || typeof a.attendee !== 'string' || !a.attendee.trim()) fail('Backup inválido: agendamento incompleto.', 400);
+    // Telefone vazio só é aceito em atendimento anonimizado pela exclusão
+    // LGPD (sem vínculo e com nome removido); nos demais é dado faltando.
+    if (!a.phone && !(a.customer_id === null && a.attendee === 'Cliente removido')) fail('Backup inválido: agendamento incompleto.', 400);
     if (!Number.isSafeInteger(a.service_id) || !serviceIds.has(a.service_id)) fail('Backup inválido: agendamento sem serviço válido.', 400);
     if (typeof a.service_name !== 'string' || !a.service_name.trim()) fail('Backup inválido: agendamento incompleto.', 400);
     if (!isInstant(a.start) || !isInstant(a.end) || Date.parse(a.start) >= Date.parse(a.end)) fail('Backup inválido: horário de agendamento.', 400);
@@ -309,7 +312,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     }
     return result({ slots });
   }
-  if (action.startsWith('admin') || ['service', 'payment', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'backup', 'restore'].includes(action)) requireAdmin();
+  if (action.startsWith('admin') || ['service', 'payment', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'customerDelete', 'backup', 'restore'].includes(action)) requireAdmin();
   if (action === 'profile') {
     requireLogin();
     const name = text(data.name, 'seu nome'), number = phone(data.phone);
@@ -447,6 +450,47 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const c = s.customers.find(c => c.id === data.id);
     if (!c || typeof data.blocked !== 'boolean') fail('Cadastro inválido.', 400);
     c.blocked = data.blocked; event(s, user, action, data.id, now); return changed({ message: 'Cadastro atualizado.' });
+  }
+  if (action === 'customerDelete') {
+    // Exclusão LGPD a pedido do cliente, executada pelo barbeiro. Apaga o
+    // cadastro e anonimiza os atendimentos (inclusive manuais órfãos com o
+    // mesmo telefone): nome vira 'Cliente removido', telefone e vínculo
+    // somem, avisos e pedidos pendentes são apagados e o motivo dos
+    // pagamentos é limpo. Valores, serviços e datas ficam, sem identidade,
+    // para o fechamento do caixa não quebrar. A confirmação forte é o nome
+    // digitado, conferido também aqui para chamada acidental não apagar.
+    const c = s.customers.find(c => c.id === data.id);
+    if (!c) fail('Cliente não encontrado.', 404);
+    if (c.id === user.id) fail('A conta do barbeiro não pode ser excluída por aqui.');
+    const confirmName = typeof data.confirm_name === 'string' ? data.confirm_name.trim().toLowerCase() : '';
+    if (!confirmName || confirmName !== c.name.trim().toLowerCase()) fail('Digite o nome do cliente para confirmar a exclusão.', 400);
+    const mine = s.appointments.filter(a => a.customer_id === c.id || a.phone === c.phone);
+    // Atendimento ativo que ainda não terminou bloqueia: cancelar junto
+    // esconderia uma reserva viva do barbeiro e do cliente. Cancela-se
+    // antes, com o cliente ciente, e depois exclui.
+    if (mine.some(a => ACTIVE.includes(a.status) && Date.parse(a.end) > now.getTime())) {
+      fail('Este cliente tem atendimento futuro ativo. Cancele o atendimento antes de excluir os dados.');
+    }
+    const ids = new Set(mine.map(a => a.id));
+    for (const a of mine) {
+      a.customer_id = null;
+      a.attendee = 'Cliente removido';
+      a.phone = '';
+      if (a.created_by === c.id) a.created_by = 'removed';
+      a.revision++;
+    }
+    for (const pay of s.payments) if (ids.has(pay.appointment_id)) pay.reason = '';
+    s.requests = s.requests.filter(r => !ids.has(r.appointment_id));
+    s.notices = s.notices.filter(n => n.customer_id !== c.id);
+    // Auditoria antiga não guarda o identificador apagado; o evento novo
+    // registra a exclusão sem nome, telefone ou e-mail.
+    for (const e of s.audit) {
+      if (e.actor === c.id) e.actor = 'removed';
+      if (e.entity === c.id) e.entity = 'removed';
+    }
+    s.customers = s.customers.filter(x => x.id !== c.id);
+    event(s, user, action, 'removed', now);
+    return changed({ message: 'Dados do cliente excluídos.', anonymized_appointments: mine.length });
   }
   if (action === 'backup') return result({ version: 1, exported_at: now.toISOString(), payload: s });
   if (action === 'restore') {

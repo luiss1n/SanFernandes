@@ -23,7 +23,8 @@ export function shouldRedirectToPanel({ admin, hash, preview = false, loginRetur
   // fora da prévia só tem uma tela. O parâmetro fica para os testes
   // cobrirem o retorno do Google explicitamente.
   void loginReturn;
-  return hash !== '#painel';
+  // Privacidade é página pública de leitura: nem o barbeiro é desviado dela.
+  return hash !== '#painel' && hash !== '#privacidade';
 }
 
 export function showClientNav({ admin, preview = false }) {

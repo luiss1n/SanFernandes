@@ -54,7 +54,7 @@ try {
   if (draft && Number.isInteger(draft.service) && typeof draft.date === 'string' && typeof draft.start === 'string') Object.assign(booking, { service: draft.service, date: draft.date, start: draft.start });
 } catch { /* Armazenamento indisponível não impede agendamento. */ }
 const saveDraft = () => { try { sessionStorage.setItem('sf-booking', JSON.stringify({ service: booking.service, date: booking.date, start: booking.start })); } catch {} };
-const route = () => ['agendar', 'horarios', 'conta', 'painel'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'agendar';
+const route = () => ['agendar', 'horarios', 'conta', 'painel', 'privacidade'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'agendar';
 function navigate(next) {
   if (busy) return;
   if (route() === next) return;
@@ -106,14 +106,45 @@ function bookingPage() {
   if (success) return `<section class="success-card" aria-labelledby="success-title"><span class="success-mark">${icon('check')}</span><p class="eyebrow">HORÁRIO RESERVADO</p><h2 id="success-title" tabindex="-1">Seu horário está reservado.</h2><span class="badge ${success.status}">${statusLabel[success.status]}</span><p class="success-detail"><strong>${h(success.service_name)}</strong><br>${h(dayLabel(success.start.slice(0, 10)))} às ${h(timeLabel(success.start))}</p><strong class="success-price">${money(success.price_cents)}</strong><p class="success-pay">Pague na barbearia, Pix, dinheiro ou cartão.</p>${success.status === 'pending' ? '<p class="success-pending">O barbeiro pode recusar esta segunda reserva até o início do atendimento.</p>' : ''}<div class="success-actions"><button class="button" data-action="calendar">${icon('calendar')} Adicionar ao calendário</button><button class="button secondary" data-action="history">Ver meus horários</button><button class="text-button" data-action="new">Agendar novamente</button></div></section>`;
   return `${pageTitle('FEITO PARA O SEU TEMPO', 'Agende seu próximo<br><span>corte de cabelo.</span>', 'Escolha seu serviço. Encontre seu horário. Deixe o resto com a gente.')}<div class="flow-progress" aria-label="Etapas do agendamento">${['Serviço', 'Horário', 'Confirmar'].map((label, i) => `<button data-step="${i + 1}" ${i + 1 > step || busy ? 'disabled' : ''} ${i + 1 === step ? 'aria-current="step"' : ''}><span>${i + 1 < step ? icon('check') : `0${i + 1}`}</span>${label}</button>`).join('')}</div><div class="booking-layout"><div>${step > 1 ? `<button class="back text-button" data-action="back">${icon('back')}Voltar</button>` : ''}${errorBox(error)}${step === 1 ? serviceStep() : step === 2 ? slotStep() : confirmStep()}</div>${summary()}</div>`;
 }
+const barberWhatsapp = message => {
+  const number = (import.meta.env.VITE_BARBER_WHATSAPP || '').replace(/\D/g, '');
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent(message)}` : '';
+};
+function privacyPage() {
+  const address = (import.meta.env.VITE_BARBER_ADDRESS || '').trim();
+  const wa = barberWhatsapp('Olá! Quero falar sobre meus dados pessoais no sistema de agendamento da barbearia.');
+  const waDelete = barberWhatsapp('Olá! Quero pedir a exclusão dos meus dados do sistema de agendamento da barbearia.');
+  return `${pageTitle('TRANSPARÊNCIA', 'Privacidade.', 'Como a barbearia usa os seus dados neste sistema de agendamento.')}
+  <div class="privacy">
+    <p class="privacy-updated">Atualizado em 16 de dezembro de 2026.</p>
+    <h2>Quem cuida dos dados</h2>
+    <p>A <strong>Barbearia SAN FERNANDES</strong>${address ? `, ${h(address)}` : ''}, é responsável pelos dados cadastrados neste sistema. Para falar sobre privacidade, use o WhatsApp da barbearia${wa ? ` — <a href="${wa}" target="_blank" rel="noopener noreferrer">chamar no WhatsApp</a>` : ''}.</p>
+    <h2>Quais dados guardamos</h2>
+    <ul>
+      <li>Seu nome e o e-mail da conta Google usada para entrar;</li>
+      <li>Seu celular com DDD, informado no cadastro;</li>
+      <li>Seus agendamentos: serviço, dia, horário, valor combinado e situação (confirmado, concluído, cancelado ou falta);</li>
+      <li>Pagamentos registrados pelo barbeiro no atendimento: valor, forma (Pix, dinheiro ou cartão) e data.</li>
+    </ul>
+    <p>Não pedimos senha: a entrada é feita pela sua conta Google. O sistema também guarda no seu aparelho o necessário para manter você conectado e não perder um agendamento em andamento.</p>
+    <h2>Para que usamos</h2>
+    <p>Somente para agendar e gerenciar seus atendimentos, lembrar você do horário, organizar a agenda do barbeiro e fechar o caixa da barbearia. Não usamos seus dados para propaganda e não vendemos dados para ninguém.</p>
+    <h2>Onde os dados ficam</h2>
+    <p>Os dados ficam em serviços de hospedagem e banco de dados contratados para operar o sistema, e o login é feito pelo Google. O WhatsApp só entra quando você toca em um botão de WhatsApp aqui no site ou quando o barbeiro te chama por lá — a conversa acontece no WhatsApp, fora deste sistema.</p>
+    <h2>Por quanto tempo</h2>
+    <p>Enquanto você for cliente da barbearia e tiver atendimentos no sistema. Se pedir a exclusão, seu cadastro é apagado e seus atendimentos antigos são anonimizados: o nome vira “Cliente removido”, telefone e e-mail somem, e restam apenas valores e datas sem identificar você, para o fechamento do caixa continuar correto. Cópias de segurança antigas podem conter os dados até serem substituídas na rotação normal dos backups.</p>
+    <h2>Seus direitos</h2>
+    <p>Pela Lei Geral de Proteção de Dados (LGPD), você pode pedir para ver os dados que temos sobre você, corrigir dados errados e excluir seus dados. Nome e preferência de avisos você mesmo altera em <a href="#conta">Minha conta</a>; para trocar o telefone ou pedir a exclusão, fale com a barbearia${waDelete ? ` pelo <a href="${waDelete}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ''}. Antes da exclusão, atendimentos futuros precisam ser cancelados.</p>
+  </div>`;
+}
 function loginPanel(label) {
-  return `<section class="empty account-empty"><span>${icon('user')}</span><h2>${h(label)}</h2><p>Entre na sua conta para acompanhar reservas e gerenciar seus dados.</p><button class="button" data-action="login">Entrar na minha conta</button></section>`;
+  return `<section class="empty account-empty"><span>${icon('user')}</span><h2>${h(label)}</h2><p>Entre na sua conta para acompanhar reservas e gerenciar seus dados.</p><button class="button" data-action="login">Entrar na minha conta</button><p class="privacy-link"><a href="#privacidade">Como usamos seus dados</a></p></section>`;
 }
 function historyPage() {
   return `${pageTitle('SEU TEMPO, ORGANIZADO', 'Meus horários.', 'Todos os seus atendimentos em um só lugar.')}${!session.user ? loginPanel('Seus agendamentos ficam aqui.') : historyLoading ? '<p class="loading" role="status">Buscando seus agendamentos…</p>' : historyError ? `${errorBox(historyError)}${button('Tentar novamente', 'history')}` : !history?.appointments.length ? '<div class="empty"><span>' + icon('calendar') + '</span><h2>Seu próximo visual começa com uma reserva.</h2><p>Escolha um serviço e encontre um horário para você.</p><button class="button" data-action="new">Agendar um atendimento</button></div>' : `<div class="history-list">${history.appointments.map(a => `<article class="appointment"><div class="appointment-date"><strong>${new Date(a.start).toLocaleDateString('pt-BR', { day: '2-digit', timeZone: 'America/Sao_Paulo' })}</strong><span>${new Date(a.start).toLocaleDateString('pt-BR', { month: 'short', timeZone: 'America/Sao_Paulo' }).replace('.', '')}</span></div><div class="appointment-info"><span class="badge ${h(a.status)}">${h(statusLabel[a.status])}</span><h2>${h(a.service_name)}</h2><p>${h(dayLabel(a.start.slice(0, 10)))} · ${h(timeLabel(a.start))} · ${money(a.price_cents)}</p><p>Para ${h(a.attendee)}</p>${a.delay_minutes ? `<p class="warning-text">Possível atraso de ${a.delay_minutes} min.</p>` : ''}${a.change_pending ? '<p class="warning-text">Pedido de alteração aguardando o barbeiro.</p>' : ''}${a.status !== 'cancelled' && !a.change_pending ? `<div class="actions"><button class="button secondary" data-reschedule="${h(a.id)}">Remarcar</button><button class="text-button danger" data-cancel="${h(a.id)}">Cancelar</button></div>` : ''}</div></article>`).join('')}</div>${history.notifications.length ? `<section class="notices"><h2>Atualizações</h2>${history.notifications.slice(0, 5).map(n => `<p>${h(n.message)}</p>`).join('')}</section>` : ''}`}`;
 }
 function accountPage() {
-  return `${pageTitle('DO SEU JEITO', 'Minha conta.', 'Seus dados para a gente cuidar do seu atendimento.')}${errorBox(error)}${!session.user ? loginPanel('Vamos nos conhecer?') : `<div class="account-layout"><form id="account-form" class="panel form-stack"><h2>Dados de contato</h2><p class="account-email">${h(session.user.email)}</p>${profileFields()}<button class="button" ${busy ? 'disabled' : ''} aria-busy="${busy}">${busy ? 'Salvando…' : 'Salvar meus dados'}</button><p class="fine-print">O telefone serve como contato. Entrar na conta não comprova a posse desse número.</p></form><aside class="panel account-options"><h2>Sua experiência</h2><p>Agendamentos, remarcações e avisos ficam disponíveis na sua conta.</p>${session.user.admin ? '<button class="button secondary" data-action="admin">Abrir painel do barbeiro</button>' : ''}<button class="text-button danger" data-action="logout">Sair da minha conta</button></aside></div>`}`;
+  return `${pageTitle('DO SEU JEITO', 'Minha conta.', 'Seus dados para a gente cuidar do seu atendimento.')}${errorBox(error)}${!session.user ? loginPanel('Vamos nos conhecer?') : `<div class="account-layout"><form id="account-form" class="panel form-stack"><h2>Dados de contato</h2><p class="account-email">${h(session.user.email)}</p>${profileFields()}<button class="button" ${busy ? 'disabled' : ''} aria-busy="${busy}">${busy ? 'Salvando…' : 'Salvar meus dados'}</button><p class="fine-print">O telefone serve como contato. Entrar na conta não comprova a posse desse número.</p></form><aside class="panel account-options"><h2>Sua experiência</h2><p>Agendamentos, remarcações e avisos ficam disponíveis na sua conta.</p><p>Quer apagar seus dados do sistema? Peça pelo WhatsApp da barbearia${barberWhatsapp('Olá! Quero pedir a exclusão dos meus dados do sistema de agendamento da barbearia.') ? ` — <a href="${barberWhatsapp('Olá! Quero pedir a exclusão dos meus dados do sistema de agendamento da barbearia.')}" target="_blank" rel="noopener noreferrer">pedir exclusão no WhatsApp</a>` : ''}. Atendimentos futuros precisam ser cancelados antes. Entenda em <a href="#privacidade">Privacidade</a>.</p>${session.user.admin ? '<button class="button secondary" data-action="admin">Abrir painel do barbeiro</button>' : ''}<button class="text-button danger" data-action="logout">Sair da minha conta</button></aside></div>`}`;
 }
 function previewBanner() {
   return `<div class="preview-banner" role="status"><span>Você está vendo como cliente. Reservas ficam bloqueadas nesta visão.</span><button type="button" class="button secondary" data-action="exit-preview">Voltar ao painel</button></div>`;
@@ -126,7 +157,7 @@ function siteFooter() {
   const address = (import.meta.env.VITE_BARBER_ADDRESS || '').trim();
   const hours = (import.meta.env.VITE_BARBER_HOURS || '').trim();
   const contact = [address, hours].filter(Boolean).map(h).join('<br>');
-  return `<svg class="brand-seal footer-seal" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><circle cx="40" cy="40" r="30" class="brand-seal-ring"/><circle cx="29" cy="52" r="6"/><circle cx="29" cy="30" r="6"/><path d="M34 48 58 26"/><path d="M34 34 58 56"/></svg><p class="footer-eyebrow">BARBEARIA</p><p class="footer-name">SAN FERNANDES</p>${contact ? `<p class="footer-contact">${contact}</p>` : ''}${number ? `<a class="footer-whatsapp" href="https://wa.me/${number}?text=${encodeURIComponent('Olá! Quero agendar um horário.')}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Nos chame no WhatsApp</a>` : ''}`;
+  return `<svg class="brand-seal footer-seal" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><circle cx="40" cy="40" r="30" class="brand-seal-ring"/><circle cx="29" cy="52" r="6"/><circle cx="29" cy="30" r="6"/><path d="M34 48 58 26"/><path d="M34 34 58 56"/></svg><p class="footer-eyebrow">BARBEARIA</p><p class="footer-name">SAN FERNANDES</p>${contact ? `<p class="footer-contact">${contact}</p>` : ''}${number ? `<a class="footer-whatsapp" href="https://wa.me/${number}?text=${encodeURIComponent('Olá! Quero agendar um horário.')}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Nos chame no WhatsApp</a>` : ''}<p class="footer-privacy"><a href="#privacidade">Privacidade e seus dados</a></p>`;
 }
 function ensureFooter() {
   if (document.querySelector('.site-footer')) return;
@@ -147,7 +178,7 @@ function render(focus = false) {
   if (current === 'painel') {
     if (session.user?.admin) { renderAdmin(main, { api, services, today: session.today, ownerName: session.user.name?.trim().split(/\s+/)[0], refreshServices, onClientPreview: enterClientPreview, onLogout: () => { setClientPreview(false); return logout(); } }); return; }
     main.innerHTML = `${pageTitle('SAN FERNANDES', 'Painel do barbeiro.', 'Entre com a conta administrativa para acessar a agenda.')}${loginPanel('Acesso do barbeiro')}`;
-  } else main.innerHTML = current === 'horarios' ? historyPage() : current === 'conta' ? accountPage() : bookingPage();
+  } else main.innerHTML = current === 'horarios' ? historyPage() : current === 'conta' ? accountPage() : current === 'privacidade' ? privacyPage() : bookingPage();
   if (previewActive()) main.insertAdjacentHTML('afterbegin', previewBanner());
   if (import.meta.env.MODE === 'qa') main.insertAdjacentHTML('afterbegin', '<p class="qa-banner">Ambiente de teste · dados fictícios</p>');
   bind(); if (focus) setFocus();
