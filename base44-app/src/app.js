@@ -5,6 +5,7 @@ import { h, money, dayLabel, timeLabel, icon, serviceIcon, statusLabel, toast, m
 import { renderAdmin } from './admin.js';
 import { shouldRedirectToPanel, showClientNav, clientWriteBlocked } from './landing.js';
 import { attachPhoneMask, formatPhone } from './phone.js';
+import { BETA_POPUP_KEY, detectPlatform, shouldShowBetaPopup, installSteps } from './beta-popup.js';
 
 // Capturado antes de qualquer chamada à API: o SDK consome o ?code= do
 // retorno do Google e limpa a URL, então depois não dá para distinguir
@@ -166,6 +167,70 @@ function ensureFooter() {
   footer.innerHTML = siteFooter();
   main.after(footer);
 }
+
+// Popup da versão de teste, uma única vez por aparelho. Qualquer falha aqui
+// é silenciosa: o agendamento nunca depende dele.
+let betaPopupChecked = false;
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+});
+function maybeShowBetaPopup() {
+  if (betaPopupChecked) return;
+  betaPopupChecked = true;
+  try {
+    let seen = false;
+    try { seen = localStorage.getItem(BETA_POPUP_KEY) === '1'; } catch { seen = true; }
+    const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+    if (!shouldShowBetaPopup({ seen, admin: isAdmin(), preview: previewActive(), route: route(), standalone })) return;
+    const platform = detectPlatform(navigator.userAgent, navigator.maxTouchPoints || 0);
+    const steps = installSteps(platform);
+    const overlay = document.createElement('div');
+    overlay.className = 'beta-overlay';
+    overlay.innerHTML = `<div class="beta-sheet" role="dialog" aria-modal="true" aria-labelledby="beta-title">
+      <button type="button" class="beta-close" data-beta-close aria-label="Fechar aviso">×</button>
+      <svg class="brand-seal beta-seal" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><circle cx="40" cy="40" r="30" class="brand-seal-ring"/><circle cx="29" cy="52" r="6"/><circle cx="29" cy="30" r="6"/><path d="M34 48 58 26"/><path d="M34 34 58 56"/></svg>
+      <span class="beta-badge">VERSÃO DE TESTE</span>
+      <h2 id="beta-title">Nosso agendamento online chegou</h2>
+      <p>Estamos testando o novo site da barbearia. Agende seu horário por aqui e conte pra gente o que achou. Seu horário vale de verdade.</p>
+      <button type="button" class="button beta-main" data-beta-close>Agendar agora</button>
+      ${steps.length ? `<button type="button" class="button secondary beta-install" data-beta-install aria-expanded="false">${icon('download')} Instalar o app no celular</button>
+      <ol class="beta-steps" hidden>${steps.map(step => `<li>${h(step)}</li>`).join('')}</ol>` : ''}
+    </div>`;
+    const opener = document.activeElement;
+    const close = () => {
+      try { localStorage.setItem(BETA_POPUP_KEY, '1'); } catch {}
+      overlay.remove();
+      document.removeEventListener('keydown', onKey, true);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+    const onKey = event => {
+      if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+      if (event.key !== 'Tab') return;
+      const focusables = [...overlay.querySelectorAll('button:not([disabled])')].filter(el => el.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+    overlay.querySelectorAll('[data-beta-close]').forEach(button => button.addEventListener('click', close));
+    overlay.querySelector('[data-beta-install]')?.addEventListener('click', async event => {
+      if (deferredInstallPrompt) {
+        const promptEvent = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        try { await promptEvent.prompt(); await promptEvent.userChoice; close(); return; } catch {}
+      }
+      const list = overlay.querySelector('.beta-steps');
+      list.hidden = !list.hidden;
+      event.currentTarget.setAttribute('aria-expanded', String(!list.hidden));
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.append(overlay);
+    overlay.querySelector('.beta-main').focus({ preventScroll: true });
+  } catch { /* popup é enfeite: nunca quebra a página */ }
+}
 function render(focus = false) {
   if (!session) return;
   ensureFooter();
@@ -182,6 +247,7 @@ function render(focus = false) {
   if (previewActive()) main.insertAdjacentHTML('afterbegin', previewBanner());
   if (import.meta.env.MODE === 'qa') main.insertAdjacentHTML('afterbegin', '<p class="qa-banner">Ambiente de teste · dados fictícios</p>');
   bind(); if (focus) setFocus();
+  maybeShowBetaPopup();
 }
 async function refreshServices() { services = (await api('services')).services; }
 async function refreshSession() {

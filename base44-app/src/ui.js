@@ -15,6 +15,9 @@ export const icons = {
   razor: '<path d="M3 17 14 6l4 3-8 8H5Z"/><path d="M10 17l8 3 3-3"/><circle cx="7" cy="16" r="1"/>',
   pole: '<rect x="8" y="4" width="8" height="16" rx="4"/><path d="m8 9 8-3M8 14l8-3M8 19l8-3"/>',
   whatsapp: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3Z"/><path d="M9 8.5c.3 2.8 3.7 6.2 6.5 6.5l1-2-2.8-1.2-1.2 1a6.4 6.4 0 0 1-2.3-2.3l1-1.2L10 6.5Z"/>',
+  share: '<path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5"/><path d="M6 12H5a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-1"/>',
+  dots: '<circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/>',
+  download: '<path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M4 19h16"/>',
   afternoon: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/>',
 };
 export const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.scissors}</svg>`;
