@@ -307,6 +307,16 @@ init();
 // pode quebrar o app — sem SW, ele segue funcionando no navegador.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').then(registration => {
+      // No app instalado o iOS retoma a tela sem recarregar e não tem
+      // "puxar para atualizar": ao voltar depois de um tempo fora,
+      // recarrega para pegar a versão nova do site.
+      let hiddenAt = 0;
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { hiddenAt = Date.now(); return; }
+        registration.update().catch(() => {});
+        if (hiddenAt && Date.now() - hiddenAt > 120000) location.reload();
+      });
+    }).catch(() => {});
   });
 }
