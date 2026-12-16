@@ -5,6 +5,7 @@ import { h, money, dayLabel, timeLabel, icon, serviceIcon, statusLabel, toast, m
 import { renderAdmin } from './admin.js';
 import { shouldRedirectToPanel, showClientNav, clientWriteBlocked } from './landing.js';
 import { attachPhoneMask, formatPhone } from './phone.js';
+import { mainAsset, hasNewVersion } from './update-check.js';
 import { BETA_POPUP_KEY, detectPlatform, shouldShowBetaPopup, installSteps } from './beta-popup.js';
 
 // Capturado antes de qualquer chamada à API: o SDK consome o ?code= do
@@ -408,11 +409,23 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       // No app instalado o iOS retoma a tela sem recarregar e não tem
       // "puxar para atualizar": ao voltar depois de um tempo fora,
       // recarrega para pegar a versão nova do site.
-      let hiddenAt = 0;
+      const currentAsset = mainAsset(document.documentElement.outerHTML);
+      let checking = false;
+      const checkForUpdate = async () => {
+        if (checking || document.hidden) return;
+        checking = true;
+        try {
+          registration.update().catch(() => {});
+          const response = await fetch('/', { cache: 'no-store' });
+          if (response.ok && hasNewVersion(currentAsset, await response.text())) location.reload();
+        } catch { /* sem rede, tenta no próximo ciclo */ }
+        checking = false;
+      };
+      // De 3 em 3 minutos e ao voltar para o app: se saiu versão nova
+      // do site, recarrega sozinho para pegar a mais recente.
+      setInterval(checkForUpdate, 180000);
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { hiddenAt = Date.now(); return; }
-        registration.update().catch(() => {});
-        if (hiddenAt && Date.now() - hiddenAt > 120000) location.reload();
+        if (!document.hidden) checkForUpdate();
       });
     }).catch(() => {});
   });
