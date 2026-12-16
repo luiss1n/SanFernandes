@@ -30,7 +30,7 @@ test('mostra só na primeira visita do cliente na tela de agendar', () => {
 test('passo a passo por plataforma; desktop sem instalação', () => {
   assert.match(installSteps('ios').join(' '), /Compartilhar/);
   assert.match(installSteps('ios').join(' '), /Adicionar à Tela de Início/);
-  assert.match(installSteps('android').join(' '), /três pontinhos/);
+  assert.match(installSteps('android').join(' '), /menu do navegador/);
   assert.match(installSteps('android').join(' '), /Instalar aplicativo/);
   assert.deepEqual(installSteps('desktop'), []);
 });

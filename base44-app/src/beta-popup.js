@@ -31,7 +31,7 @@ export function installSteps(platform) {
     'Confirme em "Adicionar". O selo da barbearia vira o ícone do app.',
   ];
   if (platform === 'android') return [
-    'Toque nos três pontinhos do navegador.',
+    'Abra o menu do navegador (três pontinhos ou três tracinhos).',
     'Escolha "Instalar aplicativo" ou "Adicionar à tela inicial".',
     'Confirme. O selo da barbearia vira o ícone do app.',
   ];
