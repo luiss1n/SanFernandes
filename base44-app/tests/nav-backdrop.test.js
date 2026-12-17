@@ -9,8 +9,7 @@ test('celular: faixa de fundo fechado atrás da navegação inferior', () => {
   assert.ok(block, 'faixa body::after dentro do media mobile');
   const rule = block[1];
   assert.match(rule, /position:fixed/);
-  assert.match(rule, /left:0;right:0;bottom:0/);
-  assert.match(rule, /height:calc\(96px \+ env\(safe-area-inset-bottom,0px\)\)/);
+  assert.match(rule, /left:0;right:0/);
   assert.match(rule, /background:var\(--paper\)/);
   assert.match(rule, /pointer-events:none/);
   // Abaixo do botão Continuar (z 25) e da navegação de vidro (z 40).
@@ -18,11 +17,30 @@ test('celular: faixa de fundo fechado atrás da navegação inferior', () => {
   assert.ok(z < 25, `z-index ${z} abaixo da .booking-cta`);
 });
 
+test('faixa se estende abaixo do viewport, sob a barra de vidro do Safari', () => {
+  const block = css.match(/@media\(max-width:767px\)\{\s*body::after\{([^}]*)\}/);
+  const rule = block[1];
+  // Bottom negativo com altura maior: tampa a zona sob a barra de endereço
+  // do Safari sem mover a borda superior (216 - 120 = 96px acima do fundo,
+  // como antes, cobrindo a navegação de 72px a 12px do fundo).
+  const bottom = Number(rule.match(/bottom:(-?\d+)px/)[1]);
+  const height = Number(rule.match(/height:calc\((\d+)px \+ env\(safe-area-inset-bottom,0px\)\)/)[1]);
+  assert.ok(bottom < 0, `bottom ${bottom}px abaixo do viewport`);
+  assert.equal(height + bottom, 96, 'borda superior continua 96px acima do fundo');
+});
+
 test('faixa some quando a navegação está oculta', () => {
   assert.match(css, /body\.admin-exclusive::after,body\.access-locked::after\{display:none\}/);
 });
 
-test('fim da página continua alcançável acima da faixa', () => {
-  // Rodapé reserva 128px embaixo no mobile; a faixa tem 96px + safe-area.
-  assert.match(css, /\.site-footer\{padding:28px 20px calc\(128px \+ env\(safe-area-inset-bottom,0px\)\)\}/);
+test('rodapé termina acima da navegação e da barra do Safari', () => {
+  // Respiro de 220px depois do conteúdo do rodapé no mobile, igual ao
+  // Agendar: selo, nome e endereço não caem atrás da barra do Safari ao
+  // rolar até o fim. O respiro é no fim do rodapé, não antes dele.
+  assert.match(css, /\.site-footer\{padding:28px 20px calc\(220px \+ env\(safe-area-inset-bottom,0px\)\)\}/);
+  assert.match(css, /\.has-booking-cta \.site-footer\{padding-bottom:calc\(220px \+ env\(safe-area-inset-bottom,0px\)\)\}/);
+});
+
+test('forced-colors mantém a faixa com cor do sistema', () => {
+  assert.match(css, /@media\(forced-colors:active\)\{body::after\{background:Canvas\}\}/);
 });

@@ -96,7 +96,7 @@
 .customer-count{font-size:11px;color:var(--muted)}
 .customer-empty{font-size:13px;color:var(--muted);padding:16px 0}
 @media(max-width:767px){
-  .site-footer{padding:28px 20px calc(128px + env(safe-area-inset-bottom,0px))}
+  .site-footer{padding:28px 20px calc(220px + env(safe-area-inset-bottom,0px))}
   .has-booking-cta .site-footer{padding-bottom:calc(220px + env(safe-area-inset-bottom,0px))}
   .service-card{padding:17px 15px;min-height:92px;gap:13px}
   .service-symbol{height:48px;width:48px;border-radius:13px}
@@ -185,10 +185,15 @@
    redor da barra de vidro em nenhuma página. A faixa fica abaixo da
    navegação (z 40) e do Continuar (z 25), sem capturar toques, e some
    quando a navegação está oculta (painel do barbeiro e acesso restrito).
-   O rodapé já reserva 128px embaixo no mobile, então o fim da página
-   continua alcançável acima da faixa. */
+   Ela se estende 120px para baixo do viewport (bottom negativo, borda
+   superior no mesmo lugar) para tampar também a zona sob a barra de
+   endereço de vidro do Safari no iPhone, onde o texto do rodapé aparecia
+   distorcido. O rodapé reserva 220px embaixo no mobile, igual ao Agendar,
+   então o conteúdo dele termina acima da navegação e da barra do Safari;
+   o respiro fica depois do rodapé, não antes, sem espaço vazio no meio
+   da página. */
 @media(max-width:767px){
-  body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:calc(96px + env(safe-area-inset-bottom,0px));background:var(--paper);z-index:24;pointer-events:none}
+  body::after{content:'';position:fixed;left:0;right:0;bottom:-120px;height:calc(216px + env(safe-area-inset-bottom,0px));background:var(--paper);z-index:24;pointer-events:none}
   body.admin-exclusive::after,body.access-locked::after{display:none}
 }
 @media(forced-colors:active){body::after{background:Canvas}}
