@@ -192,11 +192,12 @@
    então o conteúdo dele termina acima da navegação e da barra do Safari;
    o respiro fica depois do rodapé, não antes, sem espaço vazio no meio
    da página. */
+.bottom-shield{display:none}
 @media(max-width:767px){
-  body::after{content:'';position:fixed;left:0;right:0;bottom:-120px;height:calc(280px + env(safe-area-inset-bottom,0px));background:var(--paper);z-index:24;pointer-events:none}
-  body.admin-exclusive::after,body.access-locked::after{display:none}
+  .bottom-shield{display:block;position:fixed;bottom:0;left:0;right:0;z-index:24;height:calc(160px + env(safe-area-inset-bottom,0px));background:var(--paper);border-top:1px solid var(--line);pointer-events:none}
+  body.admin-exclusive .bottom-shield,body.access-locked .bottom-shield{display:none}
 }
-@media(forced-colors:active){body::after{background:Canvas}}
+@media(forced-colors:active){.bottom-shield{background:Canvas}}
 
 /* Lote UX: cartão "Ainda hoje", transição entre páginas, esqueleto de
    horários e compartilhar no WhatsApp. */

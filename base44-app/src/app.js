@@ -207,6 +207,10 @@ function ensureFooter() {
   footer.className = 'site-footer';
   footer.innerHTML = siteFooter();
   main.after(footer);
+  const shield = document.createElement('div');
+  shield.className = 'bottom-shield';
+  shield.setAttribute('aria-hidden', 'true');
+  footer.after(shield);
 }
 
 // Popup da versão de teste, uma única vez por aparelho. Qualquer falha aqui
