@@ -13,7 +13,7 @@
 // Só assets estáticos da própria origem (JS/CSS com hash do Vite, fontes,
 // ícones) ganham cópia em cache, usada apenas se a rede falhar.
 
-const CACHE = 'sf-pwa-v1';
+const CACHE = 'sf-pwa-v2';
 
 const OFFLINE_HTML = `<!doctype html>
 <html lang="pt-BR">
@@ -86,8 +86,11 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/api/') || url.searchParams.has('code')) return;
 
   if (request.mode === 'navigate') {
+    // no-store: HTML sempre da rede, nunca do cache HTTP do navegador.
+    // (A borda ainda pode segurar HTML por s-maxage; o verificador de
+    // versão no app fura isso com query única e recarrega.)
     event.respondWith(
-      fetch(request).catch(() => new Response(OFFLINE_HTML, {
+      fetch(request, { cache: 'no-store' }).catch(() => fetch(request)).catch(() => new Response(OFFLINE_HTML, {
         status: 503,
         headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
       })),

@@ -78,8 +78,15 @@ test('service worker nunca cacheia API, auth ou navegação', async () => {
 
 test('registro do service worker só em produção e sem quebrar o app', async () => {
   const app = await readText('../src/app.js');
-  assert.match(app, /import\.meta\.env\.PROD && 'serviceWorker' in navigator/);
-  assert.match(app, /navigator\.serviceWorker\.register\('\/sw\.js'\)/);
+  // Verificador de versão roda em produção independente do SW: se o
+  // registro falhar, ninguém fica preso em versão velha.
+  assert.match(app, /if \(import\.meta\.env\.PROD\) \{/);
+  assert.match(app, /updateCheckUrl\(\)/);
+  assert.match(app, /freshPageUrl\(location\.pathname, location\.hash\)/);
+  assert.match(app, /shouldDeferReload/);
+  assert.match(app, /'serviceWorker' in navigator/);
+  assert.match(app, /navigator\.serviceWorker\.register\('\/sw\.js', \{ updateViaCache: 'none' \}\)/);
   assert.match(app, /visibilitychange/);
+  assert.match(app, /pageshow/);
   assert.match(app, /registration\.update\(\)/);
 });

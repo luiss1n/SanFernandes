@@ -5,7 +5,7 @@ import { h, money, dayLabel, timeLabel, icon, serviceIcon, statusLabel, toast, m
 import { renderAdmin } from './admin.js';
 import { shouldRedirectToPanel, showClientNav, clientWriteBlocked } from './landing.js';
 import { attachPhoneMask, formatPhone } from './phone.js';
-import { mainAsset, hasNewVersion } from './update-check.js';
+import { versionAssets, hasNewVersion, updateCheckUrl, freshPageUrl, shouldDeferReload } from './update-check.js';
 import { BETA_POPUP_KEY, detectPlatform, shouldShowBetaPopup, installSteps } from './beta-popup.js';
 import { pickHighlightService, highlightDays, highlightDateLabel, pickHighlight } from './today-highlight.js';
 import { transitionDirection } from './page-transition.js';
@@ -202,15 +202,21 @@ function siteFooter() {
   return `<svg class="brand-seal footer-seal" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><circle cx="40" cy="40" r="30" class="brand-seal-ring"/><circle cx="29" cy="52" r="6"/><circle cx="29" cy="30" r="6"/><path d="M34 48 58 26"/><path d="M34 34 58 56"/></svg><p class="footer-eyebrow">BARBEARIA</p><p class="footer-name">SAN FERNANDES</p>${contact ? `<p class="footer-contact">${contact}</p>` : ''}${number ? `<a class="footer-whatsapp" href="https://wa.me/${number}?text=${encodeURIComponent('Olá! Quero agendar um horário.')}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Nos chame no WhatsApp</a>` : ''}<p class="footer-privacy"><a href="#privacidade">Privacidade e seus dados</a></p>`;
 }
 function ensureFooter() {
-  if (document.querySelector('.site-footer')) return;
-  const footer = document.createElement('footer');
-  footer.className = 'site-footer';
-  footer.innerHTML = siteFooter();
-  main.after(footer);
-  const shield = document.createElement('div');
-  shield.className = 'bottom-shield';
-  shield.setAttribute('aria-hidden', 'true');
-  footer.after(shield);
+  let footer = document.querySelector('.site-footer');
+  if (!footer) {
+    footer = document.createElement('footer');
+    footer.className = 'site-footer';
+    footer.innerHTML = siteFooter();
+    main.after(footer);
+  }
+  // Separado do footer: DOM restaurado do BFCache pode trazer footer de
+  // versão antiga sem a faixa; ela entra mesmo assim.
+  if (!document.querySelector('.bottom-shield')) {
+    const shield = document.createElement('div');
+    shield.className = 'bottom-shield';
+    shield.setAttribute('aria-hidden', 'true');
+    footer.after(shield);
+  }
 }
 
 // Popup da versão de teste, uma única vez por aparelho. Qualquer falha aqui
@@ -465,33 +471,68 @@ async function init() {
   }
 }
 init();
-// PWA: service worker mínimo (ver public/sw.js) só em produção, depois do
-// load para não competir com a abertura da agenda. Falha de registro não
-// pode quebrar o app — sem SW, ele segue funcionando no navegador.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').then(registration => {
-      // No app instalado o iOS retoma a tela sem recarregar e não tem
-      // "puxar para atualizar": ao voltar depois de um tempo fora,
-      // recarrega para pegar a versão nova do site.
-      const currentAsset = mainAsset(document.documentElement.outerHTML);
-      let checking = false;
-      const checkForUpdate = async () => {
-        if (checking || document.hidden) return;
-        checking = true;
-        try {
-          registration.update().catch(() => {});
-          const response = await fetch('/', { cache: 'no-store' });
-          if (response.ok && hasNewVersion(currentAsset, await response.text())) location.reload();
-        } catch { /* sem rede, tenta no próximo ciclo */ }
-        checking = false;
-      };
-      // De 3 em 3 minutos e ao voltar para o app: se saiu versão nova
-      // do site, recarrega sozinho para pegar a mais recente.
-      setInterval(checkForUpdate, 180000);
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) checkForUpdate();
-      });
-    }).catch(() => {});
+// Atualização automática: ninguém fica preso em versão velha por cache,
+// no navegador ou no app instalado (iOS/Android). O verificador roda
+// independente do service worker — se o registro do SW falhar, a
+// atualização continua funcionando.
+if (import.meta.env.PROD) {
+  // Limpa o parâmetro de cache-busting da URL sem recarregar.
+  if (new URLSearchParams(location.search).has('sf-update')) {
+    const params = new URLSearchParams(location.search);
+    params.delete('sf-update');
+    const query = params.toString();
+    window.history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
+  }
+  const runningAssets = versionAssets(document.documentElement.outerHTML);
+  let checking = false, pendingUpdate = false, lastCheck = 0, formDirty = false;
+  document.addEventListener('input', () => { formDirty = true; }, true);
+  window.addEventListener('hashchange', () => { formDirty = false; });
+  const safeToReload = () => !shouldDeferReload({
+    busy,
+    dialogOpen: Boolean(document.querySelector('dialog[open]')),
+    overlayOpen: Boolean(document.querySelector('.beta-overlay')),
+    formDirty,
+    bookingStep: route() === 'agendar' ? step : 1,
+    rescheduling: Boolean(reschedule),
   });
+  const applyUpdate = () => {
+    if (!pendingUpdate) return;
+    if (!safeToReload()) return; // adia: próximo gatilho tenta de novo
+    saveDraft();
+    location.replace(freshPageUrl(location.pathname, location.hash));
+  };
+  const checkForUpdate = async (force = false) => {
+    if (checking || document.hidden) return;
+    if (!force && Date.now() - lastCheck < 10000) { applyUpdate(); return; }
+    checking = true; lastCheck = Date.now();
+    try {
+      // Query única fura o cache da borda (s-maxage), que pode servir
+      // HTML velho mesmo com no-store no navegador.
+      const response = await fetch(updateCheckUrl(), { cache: 'no-store' });
+      if (response.ok && hasNewVersion(runningAssets, await response.text())) pendingUpdate = true;
+    } catch { /* sem rede, tenta no próximo ciclo */ }
+    checking = false;
+    applyUpdate();
+  };
+  // A cada minuto com a página visível, ao voltar para a aba/app, ao
+  // restaurar do BFCache e ao trocar de página.
+  setInterval(() => checkForUpdate(), 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+  window.addEventListener('pageshow', () => checkForUpdate(true));
+  window.addEventListener('hashchange', () => checkForUpdate());
+  window.addEventListener('focus', () => checkForUpdate());
+  setTimeout(() => checkForUpdate(true), 5000);
+  // PWA: service worker mínimo (ver public/sw.js) só em produção, depois
+  // do load para não competir com a abertura da agenda. Falha de registro
+  // não quebra o app nem o verificador acima.
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(registration => {
+        const updateSw = () => registration.update().catch(() => {});
+        setInterval(updateSw, 60000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) updateSw(); });
+        window.addEventListener('pageshow', updateSw);
+      }).catch(() => {});
+    });
+  }
 }
