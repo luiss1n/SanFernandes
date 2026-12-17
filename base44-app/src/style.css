@@ -179,3 +179,16 @@
   .beta-sheet{max-width:none;border-radius:24px 24px 0 0;padding:26px 22px calc(22px + env(safe-area-inset-bottom,0px))}
 }
 @media(prefers-reduced-motion:reduce){.beta-overlay{animation:none}}
+
+/* Fundo fechado atrás da navegação inferior no celular, igual à faixa do
+   botão Continuar da página Agendar: o conteúdo não aparece atrás nem ao
+   redor da barra de vidro em nenhuma página. A faixa fica abaixo da
+   navegação (z 40) e do Continuar (z 25), sem capturar toques, e some
+   quando a navegação está oculta (painel do barbeiro e acesso restrito).
+   O rodapé já reserva 128px embaixo no mobile, então o fim da página
+   continua alcançável acima da faixa. */
+@media(max-width:767px){
+  body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:calc(96px + env(safe-area-inset-bottom,0px));background:var(--paper);z-index:24;pointer-events:none}
+  body.admin-exclusive::after,body.access-locked::after{display:none}
+}
+@media(forced-colors:active){body::after{background:Canvas}}
