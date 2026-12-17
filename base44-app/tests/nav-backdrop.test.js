@@ -21,12 +21,12 @@ test('faixa se estende abaixo do viewport, sob a barra de vidro do Safari', () =
   const block = css.match(/@media\(max-width:767px\)\{\s*body::after\{([^}]*)\}/);
   const rule = block[1];
   // Bottom negativo com altura maior: tampa a zona sob a barra de endereço
-  // do Safari sem mover a borda superior (216 - 120 = 96px acima do fundo,
-  // como antes, cobrindo a navegação de 72px a 12px do fundo).
+  // do Safari sem mover a borda superior (280 - 120 = 160px acima do fundo,
+  // mesma altura da faixa do Continuar no Agendar: tampa tudo até rolar).
   const bottom = Number(rule.match(/bottom:(-?\d+)px/)[1]);
   const height = Number(rule.match(/height:calc\((\d+)px \+ env\(safe-area-inset-bottom,0px\)\)/)[1]);
   assert.ok(bottom < 0, `bottom ${bottom}px abaixo do viewport`);
-  assert.equal(height + bottom, 96, 'borda superior continua 96px acima do fundo');
+  assert.equal(height + bottom, 160, 'borda superior na altura da faixa do Continuar');
 });
 
 test('faixa some quando a navegação está oculta', () => {

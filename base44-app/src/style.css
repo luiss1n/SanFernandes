@@ -193,7 +193,7 @@
    o respiro fica depois do rodapé, não antes, sem espaço vazio no meio
    da página. */
 @media(max-width:767px){
-  body::after{content:'';position:fixed;left:0;right:0;bottom:-120px;height:calc(216px + env(safe-area-inset-bottom,0px));background:var(--paper);z-index:24;pointer-events:none}
+  body::after{content:'';position:fixed;left:0;right:0;bottom:-120px;height:calc(280px + env(safe-area-inset-bottom,0px));background:var(--paper);z-index:24;pointer-events:none}
   body.admin-exclusive::after,body.access-locked::after{display:none}
 }
 @media(forced-colors:active){body::after{background:Canvas}}
