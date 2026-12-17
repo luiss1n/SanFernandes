@@ -84,3 +84,20 @@ export function monthShareLink(month, label) {
   }
   return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
 }
+
+// Compartilhar o horário reservado, sem destinatário fixo: o WhatsApp
+// abre a lista de conversas e o cliente escolhe para quem mandar.
+// A mensagem leva só serviço, dia, hora e o nome da barbearia — nenhum
+// dado pessoal do cliente (nome, telefone) entra nela. Reserva pendente
+// ainda não é horário garantido, então o texto diz "pedi" em vez de
+// "reservei".
+export function appointmentShareLink(appointment) {
+  if (!appointment) return null;
+  const start = new Date(appointment.start);
+  const when = Number.isNaN(start.getTime()) ? '' : `, ${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' }).format(start)}, às ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(start)}`;
+  const service = appointment.service_name ? `: ${appointment.service_name}` : '';
+  const message = appointment.status === 'pending'
+    ? `Pedi um horário na Barbearia San Fernandes${service}${when}. Agora é só aguardar a confirmação do barbeiro.`
+    : `Reservei meu horário na Barbearia San Fernandes${service}${when}. Te espero lá!`;
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}

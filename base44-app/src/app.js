@@ -7,6 +7,9 @@ import { shouldRedirectToPanel, showClientNav, clientWriteBlocked } from './land
 import { attachPhoneMask, formatPhone } from './phone.js';
 import { mainAsset, hasNewVersion } from './update-check.js';
 import { BETA_POPUP_KEY, detectPlatform, shouldShowBetaPopup, installSteps } from './beta-popup.js';
+import { pickHighlightService, highlightDays, highlightDateLabel, pickHighlight } from './today-highlight.js';
+import { transitionDirection } from './page-transition.js';
+import { appointmentShareLink } from './whatsapp.js';
 
 // Capturado antes de qualquer chamada à API: o SDK consome o ?code= do
 // retorno do Google e limpa a URL, então depois não dá para distinguir
@@ -49,7 +52,7 @@ function applyRouteRule() {
 
 const main = document.querySelector('main');
 let session, services = [], busy = false, error = '', slots = [], loadingSlots = false, slotRequest = 0;
-let step = 1, success = null, history = null, historyError = '', historyLoading = false, historyRequest = 0, reschedule = null;
+let step = 1, success = null, highlight = { status: 'idle' }, highlightRequest = 0, history = null, historyError = '', historyLoading = false, historyRequest = 0, reschedule = null;
 const booking = { service: null, date: '', start: '', other: false, attendee: '', name: '', phone: '', price_notices: true, request_key: crypto.randomUUID() };
 try {
   const draft = JSON.parse(sessionStorage.getItem('sf-booking') || 'null');
@@ -78,6 +81,36 @@ function summary() {
   const s = service(), selected = Boolean(s && booking.start);
   return `<aside class="booking-summary" aria-label="Resumo da reserva"><div class="summary-content"><p class="eyebrow">SEU AGENDAMENTO</p><div class="summary-service"><span class="summary-icon">${icon('scissors')}</span><div><strong>${h(s?.name || 'Escolha seu serviço')}</strong><p>${s ? `${s.expected_minutes} min estimados` : 'Um tempo para cuidar de você.'}</p></div></div>${selected ? `<div class="summary-date">${icon('calendar')}<span>${h(dayLabel(booking.date))} <strong>às ${h(timeLabel(booking.start))}</strong></span></div>` : '<p class="summary-hint">Seu horário aparece aqui assim que você escolher.</p>'}<div class="summary-price"><span>Total do serviço</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><p class="payment-note">Pagamento no atendimento.</p></div><div class="booking-cta"><div class="mobile-total"><span>${h(s?.name || 'Escolha um serviço')}</span><strong>${s ? money(s.price_cents) : '—'}</strong></div><button id="next" class="button primary" aria-busy="${busy}" ${busy || (step === 1 && !s) || (step === 2 && (loadingSlots || !booking.start)) ? 'disabled' : ''}>${busy ? 'Aguarde…' : step === 3 ? (writeBlocked() ? 'Visão de cliente' : session.user ? 'Confirmar agendamento' : 'Entrar e continuar') : 'Continuar'}${icon('arrow')}</button></div></aside>`;
 }
+// Cartão "Ainda hoje": próximos horários livres do corte mais simples,
+// direto no passo 1. A busca usa a mesma ação de disponibilidade da grade
+// e nunca trava a página: enquanto carrega mostra o esqueleto do cartão
+// no mesmo espaço, e qualquer falha só faz o cartão não aparecer.
+async function loadHighlight() {
+  const service = pickHighlightService(services);
+  if (!service || !session) { highlight = { status: 'empty' }; return; }
+  const request = ++highlightRequest;
+  highlight = { status: 'loading', service };
+  try {
+    const days = [];
+    for (const date of highlightDays(session.today, session.horizon)) {
+      const result = await api('availability', { date, service_id: service.id });
+      if (request !== highlightRequest) return;
+      days.push({ date, slots: result.slots });
+      if (pickHighlight({ today: session.today, days })) break;
+    }
+    const found = pickHighlight({ today: session.today, days });
+    highlight = found ? { status: 'ready', service, ...found } : { status: 'empty' };
+  } catch { if (request === highlightRequest) highlight = { status: 'empty' }; }
+  if (request === highlightRequest && route() === 'agendar' && step === 1 && !success) render();
+}
+function highlightCard() {
+  if (step !== 1 || reschedule || highlight.status === 'empty') return '';
+  if (highlight.status !== 'ready') {
+    return `<section class="today-card today-skeleton" aria-hidden="true"><span class="skl skl-title"></span><span class="skl skl-line"></span><div class="today-chips"><span class="skl skl-chip"></span><span class="skl skl-chip"></span><span class="skl skl-chip"></span></div></section>`;
+  }
+  const s = highlight.service;
+  return `<section class="today-card" aria-label="Horários livres em destaque"><div class="today-head"><h2>${h(highlight.title)}</h2><p>${h(highlightDateLabel(highlight.date))}</p></div><div class="today-chips">${highlight.slots.map(slot => `<button type="button" class="today-chip" data-highlight-slot="${h(slot.start)}" aria-label="Reservar ${h(s.name)} ${highlight.offset === 0 ? 'hoje' : h(highlightDateLabel(highlight.date))} às ${h(slot.time)}">${h(slot.time)}</button>`).join('')}</div><p class="today-note">${h(s.name)} · ${money(s.price_cents)} — toque num horário e já cai na confirmação. Dá para trocar o serviço depois.</p></section>`;
+}
 function serviceStep() {
   return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">O que vamos fazer hoje?</h2><span>01 / 03</span></div><div class="service-list">${services.filter(s => !s.consultation).map(s => `<button class="service-card ${booking.service === s.id ? 'selected' : ''}" data-service="${s.id}" aria-pressed="${booking.service === s.id}"><span class="service-symbol">${icon(serviceIcon(s.name))}</span><span class="service-info"><strong>${h(s.name)}</strong><span>${s.expected_minutes} min estimados</span></span><span class="service-value">${money(s.price_cents)}<span class="selection-dot">${booking.service === s.id ? icon('check') : ''}</span></span></button>`).join('')}</div><div class="consultation"><div><strong>Pensando em mudar o visual?</strong><p>Luzes e platinado, com avaliação do barbeiro.</p></div><button type="button" class="text-button" data-action="consult">Consultar ${icon('arrow')}</button></div></section>`;
 }
@@ -92,10 +125,17 @@ function dateRail() {
   }).join('');
 }
 function slotStep() {
-  return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">Encontre seu horário.</h2><span>02 / 03</span></div>${reschedule ? '<div class="info-box">Você está remarcando um atendimento. A reserva atual será mantida até a confirmação.</div>' : ''}<div class="date-heading"><strong>${h(dayLabel(booking.date))}</strong></div><label class="date-button"><span class="date-button-face">${icon('calendar')}<span>Escolher outra data</span><span class="date-button-chevron" aria-hidden="true">${icon('back')}</span></span><input type="date" id="date" aria-label="Escolher outra data" value="${h(booking.date)}" min="${session.today}" max="${session.horizon}"></label><div class="date-rail" aria-label="Escolher dia">${dateRail()}</div><div class="availability" aria-busy="${loadingSlots}">${loadingSlots ? '<p class="loading" role="status">Buscando horários disponíveis…</p>' : slots.length ? ['Manhã', 'Tarde'].map((label, i) => {
+  return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">Encontre seu horário.</h2><span>02 / 03</span></div>${reschedule ? '<div class="info-box">Você está remarcando um atendimento. A reserva atual será mantida até a confirmação.</div>' : ''}<div class="date-heading"><strong>${h(dayLabel(booking.date))}</strong></div><label class="date-button"><span class="date-button-face">${icon('calendar')}<span>Escolher outra data</span><span class="date-button-chevron" aria-hidden="true">${icon('back')}</span></span><input type="date" id="date" aria-label="Escolher outra data" value="${h(booking.date)}" min="${session.today}" max="${session.horizon}"></label><div class="date-rail" aria-label="Escolher dia">${dateRail()}</div><div class="availability" aria-busy="${loadingSlots}">${loadingSlots ? slotsSkeleton() : slots.length ? ['Manhã', 'Tarde'].map((label, i) => {
     const group = slots.filter(s => i === 0 ? s.time < '12:00' : s.time >= '12:00');
     return group.length ? `<h3 class="period">${icon(i === 0 ? 'sun' : 'afternoon')}<span>${label}</span><small>${group.length} ${group.length === 1 ? 'horário livre' : 'horários livres'}</small></h3><div class="slots">${group.map(s => `<button class="slot ${s.start === booking.start ? 'selected' : ''}" data-slot="${h(s.start)}" aria-pressed="${s.start === booking.start}" aria-label="${s.time}${s.warning ? ', possível atraso' : ''}">${s.time}${s.warning ? '<span class="warning-dot" aria-hidden="true"></span>' : ''}</button>`).join('')}</div>` : '';
   }).join('') : `<div class="empty"><span>${icon('calendar')}</span><h3>Nenhum horário por aqui.</h3><p>Escolha outro dia para encontrar seu atendimento.</p><button class="button secondary" data-action="next-day">Ver próximo dia</button></div>`}</div>${slots.some(s => s.warning) ? '<p class="slot-note"><span class="warning-dot"></span> Horário com possível atraso no início.</p>' : ''}<button class="text-button" data-action="refresh-slots">Atualizar horários</button></section>`;
+}
+// Esqueleto da grade enquanto a disponibilidade carrega: mesmos blocos,
+// mesmos tamanhos e mesmos títulos de período dos botões reais, para a
+// tela não pular quando os horários chegam.
+function slotsSkeleton() {
+  const group = (label, iconName, count) => `<h3 class="period" aria-hidden="true">${icon(iconName)}<span>${label}</span></h3><div class="slots" aria-hidden="true">${'<span class="skl skl-slot"></span>'.repeat(count)}</div>`;
+  return `<p class="sr-only" role="status">Buscando horários disponíveis…</p>${group('Manhã', 'sun', 6)}${group('Tarde', 'afternoon', 9)}`;
 }
 function profileFields() {
   return `<label>Seu nome<input name="name" autocomplete="name" value="${h(booking.name)}" required minlength="2" maxlength="120" placeholder="Como podemos chamar você?"></label><label>Celular com DDD<input name="phone" type="tel" inputmode="tel" autocomplete="tel" value="${h(formatPhone(booking.phone))}" required maxlength="15" placeholder="(11) 99999-9999" ${session.customer ? 'readonly' : ''}></label>${session.customer ? '<p class="field-note">Para alterar o telefone, fale com o barbeiro.</p>' : ''}<label class="checkbox"><input type="checkbox" name="price_notices" ${booking.price_notices ? 'checked' : ''}>Receber avisos de alterações nos preços pelo painel.</label>`;
@@ -105,8 +145,8 @@ function confirmStep() {
   return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">Tudo certo para reservar?</h2><span>03 / 03</span></div><div class="review-card"><div>${icon('scissors')}<span><strong>${h(s?.name)}</strong><small>${s?.expected_minutes} min estimados · ${money(s?.price_cents)}</small></span><button class="text-button" data-action="edit-service">Alterar</button></div><div>${icon('calendar')}<span><strong>${h(dayLabel(booking.date))}</strong><small>às ${h(timeLabel(booking.start))}</small></span><button class="text-button" data-action="edit-date">Alterar</button></div></div>${!session.user ? '<div class="login-note"><h3>Entre para confirmar seu horário.</h3><p>Seu serviço e horário ficam salvos enquanto você entra na conta.</p></div>' : !session.customer ? `<form id="booking-profile" class="form-stack"><h3>Como podemos falar com você?</h3>${profileFields()}</form>` : `<div class="customer-note">${icon('user')}<div><strong>${h(session.customer.name)}</strong><p>${h(formatPhone(session.customer.phone))}</p></div></div>`}<label class="checkbox"><input id="other" type="checkbox" ${booking.other ? 'checked' : ''}>Estou agendando para outra pessoa</label>${booking.other ? `<label>Nome de quem será atendido<input name="attendee" id="attendee" required minlength="2" maxlength="120" autocomplete="off" value="${h(booking.attendee)}" placeholder="Nome da pessoa"></label>` : ''}<p class="fine-print">O horário será conferido novamente ao confirmar. Um segundo agendamento futuro depende da aprovação do barbeiro.</p></section>`;
 }
 function bookingPage() {
-  if (success) return `<section class="success-card" aria-labelledby="success-title"><span class="success-mark">${icon('check')}</span><p class="eyebrow">HORÁRIO RESERVADO</p><h2 id="success-title" tabindex="-1">Seu horário está reservado.</h2><span class="badge ${success.status}">${statusLabel[success.status]}</span><p class="success-detail"><strong>${h(success.service_name)}</strong><br>${h(dayLabel(success.start.slice(0, 10)))} às ${h(timeLabel(success.start))}</p><strong class="success-price">${money(success.price_cents)}</strong><p class="success-pay">Pague na barbearia, Pix, dinheiro ou cartão.</p>${success.status === 'pending' ? '<p class="success-pending">O barbeiro pode recusar esta segunda reserva até o início do atendimento.</p>' : ''}<div class="success-actions"><button class="button" data-action="calendar">${icon('calendar')} Adicionar ao calendário</button><button class="button secondary" data-action="history">Ver meus horários</button><button class="text-button" data-action="new">Agendar novamente</button></div></section>`;
-  return `${pageTitle('FEITO PARA O SEU TEMPO', 'Agende seu próximo<br><span>corte de cabelo.</span>', 'Escolha seu serviço. Encontre seu horário. Deixe o resto com a gente.')}<div class="flow-progress" aria-label="Etapas do agendamento">${['Serviço', 'Horário', 'Confirmar'].map((label, i) => `<button data-step="${i + 1}" ${i + 1 > step || busy ? 'disabled' : ''} ${i + 1 === step ? 'aria-current="step"' : ''}><span>${i + 1 < step ? icon('check') : `0${i + 1}`}</span>${label}</button>`).join('')}</div><div class="booking-layout"><div>${step > 1 ? `<button class="back text-button" data-action="back">${icon('back')}Voltar</button>` : ''}${errorBox(error)}${step === 1 ? serviceStep() : step === 2 ? slotStep() : confirmStep()}</div>${summary()}</div>`;
+  if (success) return `<section class="success-card" aria-labelledby="success-title"><span class="success-mark">${icon('check')}</span><p class="eyebrow">HORÁRIO RESERVADO</p><h2 id="success-title" tabindex="-1">Seu horário está reservado.</h2><span class="badge ${success.status}">${statusLabel[success.status]}</span><p class="success-detail"><strong>${h(success.service_name)}</strong><br>${h(dayLabel(success.start.slice(0, 10)))} às ${h(timeLabel(success.start))}</p><strong class="success-price">${money(success.price_cents)}</strong><p class="success-pay">Pague na barbearia, Pix, dinheiro ou cartão.</p>${success.status === 'pending' ? '<p class="success-pending">O barbeiro pode recusar esta segunda reserva até o início do atendimento.</p>' : ''}<div class="success-actions"><button class="button" data-action="calendar">${icon('calendar')} Adicionar ao calendário</button><a class="button whatsapp-share" href="${appointmentShareLink(success)}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Compartilhar no WhatsApp</a><button class="button secondary" data-action="history">Ver meus horários</button><button class="text-button" data-action="new">Agendar novamente</button></div></section>`;
+  return `${pageTitle('FEITO PARA O SEU TEMPO', 'Agende seu próximo<br><span>corte de cabelo.</span>', 'Escolha seu serviço. Encontre seu horário. Deixe o resto com a gente.')}${highlightCard()}<div class="flow-progress" aria-label="Etapas do agendamento">${['Serviço', 'Horário', 'Confirmar'].map((label, i) => `<button data-step="${i + 1}" ${i + 1 > step || busy ? 'disabled' : ''} ${i + 1 === step ? 'aria-current="step"' : ''}><span>${i + 1 < step ? icon('check') : `0${i + 1}`}</span>${label}</button>`).join('')}</div><div class="booking-layout"><div>${step > 1 ? `<button class="back text-button" data-action="back">${icon('back')}Voltar</button>` : ''}${errorBox(error)}${step === 1 ? serviceStep() : step === 2 ? slotStep() : confirmStep()}</div>${summary()}</div>`;
 }
 const barberWhatsapp = message => {
   const number = (import.meta.env.VITE_BARBER_WHATSAPP || '').replace(/\D/g, '');
@@ -232,11 +272,25 @@ function maybeShowBetaPopup() {
     overlay.querySelector('.beta-main').focus({ preventScroll: true });
   } catch { /* popup é enfeite: nunca quebra a página */ }
 }
+let lastRoute = null, transitionTimer = 0;
 function render(focus = false) {
   if (!session) return;
   ensureFooter();
   applyRouteRule();
   const current = route(); syncNav(current);
+  // Deslize curto na direção da aba tocada. Só troca de página do cliente
+  // anima: passos do agendamento, painel e primeira abertura ficam como
+  // estão, e quem desligou animação no aparelho não vê movimento.
+  const direction = transitionDirection(lastRoute, current);
+  lastRoute = current;
+  if (direction && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    main.classList.remove('page-enter-forward', 'page-enter-back');
+    void main.offsetWidth;
+    main.classList.add(`page-enter-${direction}`);
+    clearTimeout(transitionTimer);
+    transitionTimer = setTimeout(() => main.classList.remove('page-enter-forward', 'page-enter-back'), 300);
+  }
+  if (current === 'agendar' && step === 1 && !success && !reschedule && highlight.status === 'idle') loadHighlight();
   document.body.classList.toggle('admin-exclusive', isAdmin() && !clientPreview);
   document.body.classList.toggle('client-preview', previewActive());
   document.querySelectorAll('.desktop-nav a').forEach(a => { if (a.hash === `#${current === 'painel' ? 'conta' : current}`) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -301,7 +355,7 @@ async function next() {
       toast(result.message); reschedule = null; step = 1; booking.start = ''; booking.request_key = crypto.randomUUID(); saveDraft(); busy = false; location.hash = 'horarios'; await loadHistory(); return;
     }
     const result = await api('reserve', { service_id: booking.service, start: booking.start, attendee: booking.other ? booking.attendee : session.customer.name, request_key: booking.request_key });
-    success = result.appointment; history = null;
+    success = result.appointment; history = null; highlight = { status: 'idle' }; highlightRequest++;
     try { sessionStorage.removeItem('sf-booking'); } catch {}
     setFocus();
   } catch (e) {
@@ -311,7 +365,7 @@ async function next() {
   } finally { busy = false; render(true); }
 }
 function resetBooking() {
-  success = null; reschedule = null; step = 1; error = ''; booking.start = ''; booking.request_key = crypto.randomUUID(); saveDraft();
+  success = null; reschedule = null; step = 1; error = ''; booking.start = ''; booking.request_key = crypto.randomUUID(); highlight = { status: 'idle' }; highlightRequest++; saveDraft();
   if (route() !== 'agendar') location.hash = 'agendar'; else render(true);
 }
 function exportCalendar() {
@@ -329,6 +383,13 @@ function bind() {
     const id = Number(el.dataset.service);
     if (id !== booking.service) { booking.start = ''; booking.request_key = crypto.randomUUID(); }
     booking.service = id; error = ''; saveDraft(); render(); main.querySelector(`[data-service="${id}"]`)?.focus({ preventScroll: true });
+  });
+  main.querySelectorAll('[data-highlight-slot]').forEach(el => el.onclick = () => {
+    if (busy || highlight.status !== 'ready') return;
+    const slot = highlight.slots.find(s => s.start === el.dataset.highlightSlot);
+    if (!slot) return;
+    booking.service = highlight.service.id; booking.date = highlight.date; booking.start = slot.start;
+    booking.request_key = crypto.randomUUID(); error = ''; step = 3; saveDraft(); render(true);
   });
   main.querySelectorAll('[data-step]').forEach(el => el.onclick = () => { step = Number(el.dataset.step); error = ''; render(true); if (step === 2) loadSlots(); });
   main.querySelectorAll('[data-date]').forEach(el => el.onclick = () => chooseDate(el.dataset.date));

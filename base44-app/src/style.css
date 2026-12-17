@@ -192,3 +192,46 @@
   body.admin-exclusive::after,body.access-locked::after{display:none}
 }
 @media(forced-colors:active){body::after{background:Canvas}}
+
+/* Lote UX: cartão "Ainda hoje", transição entre páginas, esqueleto de
+   horários e compartilhar no WhatsApp. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.today-card{background:var(--ink);color:#fff;border-radius:16px;padding:24px 26px;margin-bottom:36px}
+.today-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.today-head h2{color:#fff}
+.today-head p{font-size:12px;color:#b9b9bd}
+.today-chips{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.today-chip{flex:1 1 96px;max-width:260px;min-height:54px;border-radius:11px;border:1px solid #3a3a3d;background:#222224;color:#fff;font-family:Space,sans-serif;font-size:17px;font-weight:600;transition:transform var(--fast) var(--ease),background var(--fast) var(--ease)}
+.today-chip:hover{background:var(--blue);border-color:var(--blue)}
+.today-chip:active{transform:scale(.98)}
+.today-note{font-size:11px;color:#b9b9bd;margin-top:16px;line-height:1.6}
+.skl{display:block;border-radius:10px;background:linear-gradient(100deg,#dddcd8 40%,#efeeea 50%,#dddcd8 60%);background-size:200% 100%;animation:skl-pulse 1.3s ease-in-out infinite}
+@keyframes skl-pulse{from{background-position:120% 0}to{background-position:-80% 0}}
+.today-skeleton{min-height:158px}
+.today-skeleton .skl{background:linear-gradient(100deg,#2b2b2e 40%,#3a3a3e 50%,#2b2b2e 60%);background-size:200% 100%}
+.skl-title{width:130px;height:24px}
+.skl-line{width:190px;height:13px;margin-top:10px}
+.skl-chip{flex:1 1 96px;height:54px}
+.skl-slot{min-height:48px;border-radius:12px}
+.whatsapp-share{background:#1faa55;border-color:#1faa55;color:#fff}
+.whatsapp-share:hover{background:#178a45;border-color:#178a45}
+/* Deslize de página: anima `left` (não transform) de propósito — transform
+   no main viraria referência do botão Continuar fixo no celular e ele
+   pularia durante a animação. As animações internas de entrada desligam
+   enquanto a página desliza, para não duplicar movimento. */
+main.page-enter-forward,main.page-enter-back{position:relative;animation-duration:220ms;animation-timing-function:var(--ease)}
+main.page-enter-forward{animation-name:page-slide-forward}
+main.page-enter-back{animation-name:page-slide-back}
+main.page-enter-forward .page-heading,main.page-enter-forward .step-panel,main.page-enter-back .page-heading,main.page-enter-back .step-panel{animation:none}
+@keyframes page-slide-forward{from{opacity:0;left:30px}to{opacity:1;left:0}}
+@keyframes page-slide-back{from{opacity:0;left:-30px}to{opacity:1;left:0}}
+@media(max-width:767px){
+  .today-card{padding:20px;margin-bottom:28px}
+  .today-chip{font-size:16px}
+  .skl-slot{min-height:56px}
+  .today-skeleton{min-height:150px}
+}
+@media(prefers-reduced-motion:reduce){
+  .skl{animation:none}
+  main.page-enter-forward,main.page-enter-back{animation:none}
+}
