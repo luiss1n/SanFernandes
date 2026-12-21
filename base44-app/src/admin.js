@@ -3,7 +3,7 @@ import { attachPhoneMask, formatPhone } from './phone.js';
 import { nextAppointment, greeting, countdownLabel } from './next-appointment.js';
 import { filterCustomers } from './customer-search.js';
 import { reminderLink, comebackLink, monthShareLink } from './whatsapp.js';
-import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, weekBars, SOUND_KEY, THEME_KEY, soundEnabled, darkEnabled } from './panel-live.js';
+import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, weekBars, SOUND_KEY, THEME_KEY, soundEnabled, darkEnabled, createAlertSoundPlayer, soundButtonLabel } from './panel-live.js';
 import { isPastDay, consultationFieldsVisible, manualSubmitLabel, pastDayWarning, gridTimes, groupTimes } from './manual-booking.js';
 import { shouldCompleteSwipe, swipeOffset, isHorizontalSwipe, canSwipeComplete, canUndoComplete, UNDO_MS } from './swipe-complete.js';
 
@@ -11,7 +11,7 @@ let day, version = 0;
 const paymentKeys = new Map();
 // Painel vivo (itens 4 e 8): linha de base da primeira carga, IDs já
 // avisados, última semana lida e timer único de atualização silenciosa.
-let liveBaselineAt = 0, liveWeek = null, liveTimer = null, liveContext = null, liveBusy = false, userInteracted = false;
+let liveBaselineAt = 0, liveWeek = null, liveTimer = null, liveContext = null, liveBusy = false;
 const liveAlerted = new Set();
 let liveAlerts = [];
 // Gesto A+C: aviso "Atendimento concluído" com Desfazer por alguns
@@ -21,28 +21,31 @@ const undoBar = () => undoComplete ? `<div class="undo-bar" role="status"><span>
 const pref = key => { try { return localStorage.getItem(key); } catch { return null; } };
 const setPref = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const applyPanelTheme = () => document.body.classList.toggle('panel-dark', location.hash === '#painel' && darkEnabled(pref(THEME_KEY)));
+// O AudioContext nasce e é resumido no gesto (pointerdown/keydown), não
+// no refresh silencioso: fora de gesto ele pode nascer suspenso e o
+// aviso de reserva nova sair mudo mesmo com "Som ligado" na tela.
+const alertSound = createAlertSoundPlayer({ isEnabled: () => soundEnabled(pref(SOUND_KEY)) });
+const soundButtonState = () => {
+  const enabled = soundEnabled(pref(SOUND_KEY));
+  return { enabled, unlocked: alertSound.unlocked, label: soundButtonLabel(enabled, alertSound.unlocked) };
+};
+const updateSoundButton = () => {
+  const button = document.querySelector('#panel-sound');
+  if (!button) return;
+  const { enabled, unlocked, label } = soundButtonState();
+  button.textContent = label;
+  button.setAttribute('aria-pressed', String(enabled && unlocked));
+};
 if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', () => { userInteracted = true; }, { once: true });
-  window.addEventListener('keydown', () => { userInteracted = true; }, { once: true });
+  const unlockFromGesture = event => {
+    // O próprio botão trata o clique (destrava + bipe de teste); se o
+    // pointerdown dele destravasse antes, o clique seguinte desligaria.
+    if (event.target?.closest?.('#panel-sound')) return;
+    void alertSound.unlock().then(updateSoundButton);
+  };
+  window.addEventListener('pointerdown', unlockFromGesture);
+  window.addEventListener('keydown', unlockFromGesture);
   window.addEventListener('hashchange', applyPanelTheme);
-}
-function playAlertSound() {
-  if (!soundEnabled(pref(SOUND_KEY)) || !userInteracted) return;
-  try {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = playAlertSound.ctx ||= new Ctx();
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    [880, 1174].forEach((freq, i) => {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.frequency.value = freq; osc.type = 'sine';
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.16);
-      gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + i * 0.16 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.16 + 0.15);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(ctx.currentTime + i * 0.16); osc.stop(ctx.currentTime + i * 0.16 + 0.16);
-    });
-  } catch { /* som é enfeite: bloqueio do navegador nunca quebra o painel */ }
 }
 const vibrateAlert = () => { try { navigator.vibrate?.([90, 50, 90]); } catch {} };
 const methods = '<option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option>';
@@ -141,10 +144,25 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
   const request = ++version;
   if (!silent) root.innerHTML = '<p class="loading" role="status">Abrindo a agenda do barbeiro…</p>';
   const refresh = () => renderAdmin(root, { api, services, today, ownerName, refreshServices, onClientPreview, onLogout });
-  const topActions = `<div class="admin-top-actions"><button type="button" class="button secondary" id="panel-sound" aria-pressed="${soundEnabled(pref(SOUND_KEY))}">${soundEnabled(pref(SOUND_KEY)) ? 'Som ligado' : 'Som desligado'}</button><button type="button" class="button secondary" id="panel-theme" aria-pressed="${darkEnabled(pref(THEME_KEY))}">${darkEnabled(pref(THEME_KEY)) ? 'Modo claro' : 'Modo escuro'}</button>${onClientPreview ? '<button type="button" class="button secondary" id="client-preview">Ver como cliente</button>' : ''}${onLogout ? '<button type="button" class="text-button danger" id="admin-logout">Sair</button>' : ''}</div>`;
+  const soundState = soundButtonState();
+  const topActions = `<div class="admin-top-actions"><button type="button" class="button secondary" id="panel-sound" aria-pressed="${soundState.enabled && soundState.unlocked}">${soundState.label}</button><button type="button" class="button secondary" id="panel-theme" aria-pressed="${darkEnabled(pref(THEME_KEY))}">${darkEnabled(pref(THEME_KEY)) ? 'Modo claro' : 'Modo escuro'}</button>${onClientPreview ? '<button type="button" class="button secondary" id="client-preview">Ver como cliente</button>' : ''}${onLogout ? '<button type="button" class="text-button danger" id="admin-logout">Sair</button>' : ''}</div>`;
   const bindTopActions = () => {
     const soundButton = root.querySelector('#panel-sound');
-    if (soundButton) soundButton.onclick = () => { const on = !soundEnabled(pref(SOUND_KEY)); setPref(SOUND_KEY, on ? 'on' : 'off'); soundButton.textContent = on ? 'Som ligado' : 'Som desligado'; soundButton.setAttribute('aria-pressed', String(on)); if (on) { userInteracted = true; playAlertSound(); } };
+    if (soundButton) soundButton.onclick = async () => {
+      const { enabled, unlocked } = soundButtonState();
+      if (enabled && unlocked) {
+        setPref(SOUND_KEY, 'off');
+        updateSoundButton();
+        return;
+      }
+      // Ligar (ou ativar pela primeira vez) destrava dentro do clique e
+      // toca o bipe de teste: é a prova audível de que o próximo aviso
+      // de reserva nova vai sair.
+      setPref(SOUND_KEY, 'on');
+      await alertSound.unlock();
+      await alertSound.play();
+      updateSoundButton();
+    };
     const themeButton = root.querySelector('#panel-theme');
     if (themeButton) themeButton.onclick = () => { const dark = !darkEnabled(pref(THEME_KEY)); setPref(THEME_KEY, dark ? 'dark' : 'light'); applyPanelTheme(); themeButton.textContent = dark ? 'Modo claro' : 'Modo escuro'; themeButton.setAttribute('aria-pressed', String(dark)); };
     const preview = root.querySelector('#client-preview'); if (preview) preview.onclick = () => onClientPreview();
@@ -173,7 +191,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
     fresh = fresh.filter((a, i) => fresh.findIndex(b => b.id === a.id) === i);
     if (fresh.length) {
       fresh.forEach(a => { liveAlerted.add(a.id); liveAlerts.push(a); });
-      playAlertSound(); vibrateAlert();
+      void alertSound.play(); vibrateAlert();
     }
     const preserved = silent ? {
       scrollY: window.scrollY,
