@@ -44,6 +44,8 @@ if (typeof window !== 'undefined') {
     void alertSound.unlock().then(updateSoundButton);
   };
   window.addEventListener('pointerdown', unlockFromGesture);
+  // iOS: touchend é o gesto confiável para destravar o áudio.
+  window.addEventListener('touchend', unlockFromGesture);
   window.addEventListener('keydown', unlockFromGesture);
   window.addEventListener('hashchange', applyPanelTheme);
 }
@@ -159,9 +161,11 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       // toca o bipe de teste: é a prova audível de que o próximo aviso
       // de reserva nova vai sair.
       setPref(SOUND_KEY, 'on');
-      await alertSound.unlock();
-      await alertSound.play();
+      // activate() agenda o bipe ainda dentro do clique (exigência do
+      // iOS); await antes dos tons sairia mudo no iPhone.
+      const running = await alertSound.activate();
       updateSoundButton();
+      if (!running) toast('Som ainda não destravou. Toque de novo em Ativar som e confira a chave do silencioso do iPhone.');
     };
     const themeButton = root.querySelector('#panel-theme');
     if (themeButton) themeButton.onclick = () => { const dark = !darkEnabled(pref(THEME_KEY)); setPref(THEME_KEY, dark ? 'dark' : 'light'); applyPanelTheme(); themeButton.textContent = dark ? 'Modo claro' : 'Modo escuro'; themeButton.setAttribute('aria-pressed', String(dark)); };

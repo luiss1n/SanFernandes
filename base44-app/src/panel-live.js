@@ -59,13 +59,18 @@ export const soundButtonLabel = (enabled, unlocked) =>
 
 // Tocador do aviso de reserva nova.
 //
-// O ponto crítico é QUANDO o AudioContext nasce: criado fora de gesto
-// (por exemplo no refresh silencioso de 30s), ele pode nascer
-// 'suspended' e o resume() assíncrono não destravar a tempo dos
-// osciladores agendados. Por isso unlock() deve ser chamado no
-// pointerdown/keydown: cria e resume dentro do gesto, e play() reutiliza
-// esse mesmo contexto já rodando. Se ele voltar a suspender, play()
-// espera o resume() antes de agendar, usando o currentTime já andando.
+// Desktop e iOS destravam diferente. No Chrome basta criar/resumir o
+// AudioContext num gesto. No Safari do iPhone o contexto pode ficar
+// 'suspended'/'interrupted' se nenhum som for iniciado dentro do gesto
+// confiável (touchend/click): resume() sozinho, e tons agendados só
+// depois de um await (fora da pilha do gesto), podem sair mudos mesmo
+// com o botão dizendo ligado. Por isso unlock()/activate() fazem tudo
+// de forma síncrona na chamada: criam o contexto, chamam resume(),
+// tocam um buffer silencioso de 1 amostra e, no activate(), já agendam
+// o bipe — tudo dentro do gesto. O await só confirma o estado depois.
+// O rótulo só vira "Som ligado" com ctx.state === 'running' de verdade.
+// Chave do silencioso do iPhone pode abafar Web Audio: nada aqui fura
+// isso; a vibração do painel continua como reserva.
 export function createAlertSoundPlayer({ AudioContextCtor, isEnabled = () => true } = {}) {
   let ctx = null;
   let interacted = false;
@@ -80,11 +85,48 @@ export function createAlertSoundPlayer({ AudioContextCtor, isEnabled = () => tru
     return ctx;
   };
 
-  const resume = async context => {
+  // Parte síncrona do destravamento, para rodar dentro do gesto:
+  // resume() disparado e buffer silencioso iniciado na mesma pilha.
+  const kick = context => {
+    let resumed = Promise.resolve(context.state === 'running');
     if (context.state === 'suspended' || context.state === 'interrupted') {
-      await context.resume();
+      try { resumed = Promise.resolve(context.resume()).then(() => context.state === 'running'); }
+      catch { resumed = Promise.resolve(false); }
     }
-    return context.state === 'running';
+    try {
+      if (context.createBuffer && context.createBufferSource) {
+        const source = context.createBufferSource();
+        source.buffer = context.createBuffer(1, 1, context.sampleRate || 44100);
+        source.connect(context.destination);
+        source.start(0);
+      }
+    } catch { /* destravamento é melhor esforço, nunca quebra o painel */ }
+    return resumed.catch(() => false);
+  };
+
+  const scheduleTones = context => {
+    const startAt = context.currentTime;
+    [880, 1174].forEach((freq, i) => {
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      const at = startAt + i * 0.16;
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.15);
+      osc.connect(gain).connect(context.destination);
+      osc.start(at);
+      osc.stop(at + 0.16);
+    });
+  };
+
+  const beginUnlock = () => {
+    interacted = true;
+    if (!isEnabled()) return null;
+    const context = ensureContext();
+    if (!context) return null;
+    return { context, resumed: kick(context) };
   };
 
   return {
@@ -92,44 +134,41 @@ export function createAlertSoundPlayer({ AudioContextCtor, isEnabled = () => tru
     get unlocked() { return ctx?.state === 'running'; },
     get context() { return ctx; },
 
-    // Chamar em gesto real do usuário. Registra a interação mesmo com o
-    // som desligado (para o botão poder ligar depois), mas só cria o
-    // contexto se o som estiver ligado na preferência.
+    // Chamar em gesto real (pointerdown/touchend/click/keydown).
     async unlock() {
-      interacted = true;
-      if (!isEnabled()) return false;
       try {
-        const context = ensureContext();
-        return context ? await resume(context) : false;
+        const begun = beginUnlock();
+        return begun ? await begun.resumed : false;
       } catch {
         return false;
       }
     },
 
-    // Sem gesto anterior não cria contexto nem tenta tocar: o aviso
-    // visual continua sendo o caminho, sem erro no console.
+    // Botão "Ativar som": destrava e toca o bipe de teste agendando os
+    // tons ainda dentro do clique, sem await antes — é o que o iOS
+    // exige para o primeiro som sair.
+    async activate() {
+      try {
+        const begun = beginUnlock();
+        if (!begun) return false;
+        scheduleTones(begun.context);
+        return await begun.resumed;
+      } catch {
+        return false;
+      }
+    },
+
+    // Aviso de reserva nova. Sem gesto anterior não cria contexto nem
+    // tenta tocar: o aviso visual continua sendo o caminho, sem erro.
     async play() {
       if (!interacted || !isEnabled()) return false;
       try {
         const context = ensureContext();
-        if (!context || !(await resume(context))) return false;
-        const startAt = context.currentTime;
-        [880, 1174].forEach((freq, i) => {
-          const osc = context.createOscillator();
-          const gain = context.createGain();
-          const at = startAt + i * 0.16;
-          osc.frequency.value = freq;
-          osc.type = 'sine';
-          gain.gain.setValueAtTime(0.0001, at);
-          gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.15);
-          osc.connect(gain).connect(context.destination);
-          osc.start(at);
-          osc.stop(at + 0.16);
-        });
+        if (!context) return false;
+        if (context.state !== 'running' && !(await kick(context))) return false;
+        scheduleTones(context);
         return true;
       } catch {
-        // Som é enfeite: bloqueio do navegador nunca quebra o painel.
         return false;
       }
     },

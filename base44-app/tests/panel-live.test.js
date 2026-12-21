@@ -166,6 +166,8 @@ test('painel: polling de 30s, destravamento no gesto, vibração e tema só no p
   assert.ok(admin.includes('setInterval(tick, 30000)'));
   assert.ok(admin.includes('navigator.vibrate'));
   assert.ok(admin.includes("window.addEventListener('pointerdown', unlockFromGesture)"));
+  assert.ok(admin.includes("window.addEventListener('touchend', unlockFromGesture)"), 'iOS destrava no touchend');
+  assert.ok(admin.includes('alertSound.activate()'), 'bipe agendado dentro do clique');
   assert.ok(admin.includes("window.addEventListener('keydown', unlockFromGesture)"));
   assert.ok(admin.includes('alertSound.unlock()'));
   assert.ok(admin.includes('alertSound.play()'));
@@ -192,4 +194,84 @@ test('fontes em woff2 geradas no prebuild a partir dos ttf (leveza)', () => {
   assert.ok(pkg.scripts.prebuild.includes('generate-icons'));
   const gitignore = readFileSync(new URL('../.gitignore', import.meta.url), 'utf8');
   assert.ok(gitignore.includes('public/fonts/*.woff2'));
+});
+
+test('som iOS: activate agenda bipe e buffer silencioso dentro do gesto, sem await antes', async () => {
+  const events = [];
+  let releaseResume;
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'interrupted'; // estado típico do iOS após interrupção
+      this.currentTime = 3;
+      this.sampleRate = 48000;
+      this.destination = {};
+      events.push('create');
+    }
+    resume() {
+      events.push('resume');
+      return new Promise(resolve => { releaseResume = () => { this.state = 'running'; resolve(); }; });
+    }
+    createBuffer(channels, length, rate) { events.push(`buffer:${channels}x${length}@${rate}`); return {}; }
+    createBufferSource() {
+      return { buffer: null, connect: node => node, start: when => events.push(`silent-start:${when}`) };
+    }
+    createOscillator() {
+      return {
+        frequency: { value: 0 }, type: '',
+        connect: node => node,
+        start: when => events.push(`tone-start:${when}`),
+        stop: () => {},
+      };
+    }
+    createGain() {
+      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: node => node };
+    }
+  }
+  const player = createAlertSoundPlayer({ AudioContextCtor: FakeAudioContext, isEnabled: () => true });
+  const pending = player.activate();
+  // Tudo já aconteceu de forma síncrona, antes de o resume resolver:
+  // é a ordem que o Safari do iPhone exige para o primeiro som sair.
+  assert.deepEqual(events, [
+    'create', 'resume', 'buffer:1x1@48000', 'silent-start:0',
+    'tone-start:3', 'tone-start:3.16',
+  ]);
+  assert.equal(player.unlocked, false); // rótulo honesto até rodar de verdade
+  releaseResume();
+  assert.equal(await pending, true);
+  assert.equal(player.unlocked, true);
+});
+
+test('som iOS: unlock em interrupted toca buffer silencioso e play espera resume', async () => {
+  const events = [];
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'interrupted';
+      this.currentTime = 5;
+      this.sampleRate = 44100;
+      this.destination = {};
+    }
+    async resume() { events.push('resume'); this.state = 'running'; this.currentTime = 7; }
+    createBuffer() { return {}; }
+    createBufferSource() {
+      return { buffer: null, connect: node => node, start: () => events.push('silent') };
+    }
+    createOscillator() {
+      return {
+        frequency: { value: 0 }, type: '',
+        connect: node => node,
+        start: when => events.push(`tone:${when}`),
+        stop: () => {},
+      };
+    }
+    createGain() {
+      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: node => node };
+    }
+  }
+  const player = createAlertSoundPlayer({ AudioContextCtor: FakeAudioContext, isEnabled: () => true });
+  assert.equal(await player.unlock(), true);
+  assert.deepEqual(events, ['resume', 'silent']);
+  player.context.state = 'interrupted';
+  player.context.currentTime = 5;
+  assert.equal(await player.play(), true);
+  assert.deepEqual(events.slice(2), ['resume', 'silent', 'tone:7', 'tone:7.16']);
 });
