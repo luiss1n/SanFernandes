@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, weekBars, soundEnabled, darkEnabled, createAlertSoundPlayer, soundButtonLabel } from '../src/panel-live.js';
+import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, mergeWeekBaseline, panelRefreshDue, panelBusyStuck, PANEL_POLL_MS, weekBars, soundEnabled, darkEnabled, createAlertSoundPlayer, soundButtonLabel } from '../src/panel-live.js';
 
 const base = Date.parse('2026-12-21T15:00:00-03:00');
 const appt = (id, extra = {}) => ({ id, origin: 'online', status: 'confirmed', scheduled_at: '2026-12-21T15:01:00-03:00', ...extra });
@@ -163,7 +163,11 @@ test('som: desligado não cria contexto e rótulo pede ativação até destravar
 test('painel: polling de 30s, destravamento no gesto, vibração e tema só no painel', () => {
   const admin = readFileSync(new URL('../src/admin.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  assert.ok(admin.includes('setInterval(tick, 30000)'));
+  assert.ok(admin.includes('setInterval(tick, PANEL_WATCHDOG_MS)'), 'watchdog curto contra timer estrangulado');
+  assert.ok(admin.includes("window.addEventListener('pageshow', tick)"), 'retorno do app instalado/iOS');
+  assert.ok(admin.includes("window.addEventListener('online', tick)"));
+  assert.ok(admin.includes('mergeWeekBaseline'), 'falha de um dia não avança a base');
+  assert.ok(admin.includes('PANEL_FETCH_TIMEOUT_MS'), 'requisição pendurada expira');
   assert.ok(admin.includes('navigator.vibrate'));
   assert.ok(admin.includes("window.addEventListener('pointerdown', unlockFromGesture)"));
   assert.ok(admin.includes("window.addEventListener('touchend', unlockFromGesture)"), 'iOS destrava no touchend');
@@ -274,4 +278,25 @@ test('som iOS: unlock em interrupted toca buffer silencioso e play espera resume
   player.context.currentTime = 5;
   assert.equal(await player.play(), true);
   assert.deepEqual(events.slice(2), ['resume', 'silent', 'tone:7', 'tone:7.16']);
+});
+
+
+test('ritmo igual em todo aparelho: busca vencida, busy preso expira', () => {
+  assert.equal(panelRefreshDue({ now: 100000, lastAttemptAt: 0 }), true);
+  assert.equal(panelRefreshDue({ now: 100000, lastAttemptAt: 100000 - PANEL_POLL_MS + 1 }), false);
+  assert.equal(panelRefreshDue({ now: 100000, lastAttemptAt: 100000 - PANEL_POLL_MS }), true);
+  assert.equal(panelBusyStuck({ now: 100000, busySince: 0 }), false);
+  assert.equal(panelBusyStuck({ now: 100000, busySince: 100000 - 1000 }), false);
+  assert.equal(panelBusyStuck({ now: 100000, busySince: 100000 - 60000 }), true);
+});
+
+test('semana: dia com busca falhada mantém base antiga e tenta de novo', () => {
+  const before = [{ date: '2026-12-21', appointments_count: 2 }, { date: '2026-12-22', appointments_count: 1 }];
+  const after = [{ date: '2026-12-21', appointments_count: 2 }, { date: '2026-12-22', appointments_count: 2 }];
+  const merged = mergeWeekBaseline(before, after, ['2026-12-22']);
+  assert.deepEqual(merged.map(d => d.appointments_count), [2, 1]);
+  // Próximo ciclo ainda enxerga o aumento daquele dia.
+  assert.deepEqual(increasedWeekDays(merged, after), ['2026-12-22']);
+  assert.deepEqual(mergeWeekBaseline(before, after, []).map(d => d.appointments_count), [2, 2]);
+  assert.equal(mergeWeekBaseline(before, null, []), before);
 });

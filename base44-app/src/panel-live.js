@@ -32,6 +32,35 @@ export function shouldDeferPanelRefresh({ hash, dialogOpen, hidden } = {}) {
   return hash !== '#painel' || Boolean(dialogOpen) || Boolean(hidden);
 }
 
+// Ritmo do painel vivo, igual em todo navegador/aparelho: tenta a cada
+// 15s. O timer que chama é um watchdog de 5s, porque Safari/Chrome
+// estrangulam setInterval em segundo plano e o iOS pode congelar timers
+// do app instalado; quando qualquer gatilho acorda (intervalo, voltar
+// para a aba/app, foco, pageshow, rede de volta, toque), o tick só
+// busca se já venceu o ritmo — clique nunca é necessário, mas um toque
+// depois de estrangulamento põe o painel em dia na hora.
+export const PANEL_POLL_MS = 15000;
+export const PANEL_WATCHDOG_MS = 5000;
+// Requisição silenciosa pendurada (rede trocando, função fria) não pode
+// travar o ciclo para sempre: passou disso, o próximo tick tenta de novo
+// e a guarda de versão descarta a resposta velha quando ela chegar.
+export const PANEL_FETCH_TIMEOUT_MS = 12000;
+export const panelRefreshDue = ({ now, lastAttemptAt, intervalMs = PANEL_POLL_MS } = {}) =>
+  !lastAttemptAt || now - lastAttemptAt >= intervalMs;
+export const panelBusyStuck = ({ now, busySince, timeoutMs = PANEL_FETCH_TIMEOUT_MS + 5000 } = {}) =>
+  Boolean(busySince) && now - busySince >= timeoutMs;
+
+// Linha de base da semana: dia cuja busca falhou mantém a contagem
+// antiga, para o próximo ciclo tentar de novo. Avançar a base mesmo com
+// falha fazia a reserva daquele dia nunca avisar (armadilha provada em
+// QA: uma falha de rede e o aviso sumia para sempre).
+export function mergeWeekBaseline(previousWeek, nextWeek, failedDays = []) {
+  if (!Array.isArray(nextWeek)) return previousWeek;
+  const failed = new Set(failedDays);
+  const before = new Map((Array.isArray(previousWeek) ? previousWeek : []).map(d => [d?.date, d]));
+  return nextWeek.map(d => failed.has(d?.date) && before.has(d.date) ? before.get(d.date) : d);
+}
+
 // Barras do gráfico da semana: altura proporcional ao previsto; dia sem
 // previsto mas com atendimento ganha altura mínima visível.
 export function weekBars(week) {

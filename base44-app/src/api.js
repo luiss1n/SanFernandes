@@ -46,23 +46,32 @@ async function serverError(error) {
     { status: error?.context?.status },
   );
 }
-export async function api(action, data = {}) {
-  if (qa) {
-    // Caminho de QA local mantido: tests/server.js continua servindo o
-    // mesmo contrato {action, data} com sessões fictícias, sem Supabase.
-    const response = await fetch('/qa/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, data }) });
-    const result = await response.json();
-    if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+export async function api(action, data = {}, { timeoutMs = 0 } = {}) {
+  // Timeout opcional (usado pela atualização silenciosa do painel):
+  // requisição pendurada em troca de rede/função fria não pode travar
+  // o ciclo de aviso para sempre, em nenhum navegador.
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    if (qa) {
+      // Caminho de QA local mantido: tests/server.js continua servindo o
+      // mesmo contrato {action, data} com sessões fictícias, sem Supabase.
+      const response = await fetch('/qa/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, data }), ...(controller ? { signal: controller.signal } : {}) });
+      const result = await response.json();
+      if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+      return result;
+    }
+    const supabase = getClient();
+    // Garante que a troca do ?code= do retorno do Google terminou antes
+    // de invocar a função, para a primeira chamada já ir autenticada.
+    await supabase.auth.getSession();
+    const { data: result, error } = await supabase.functions.invoke('barber', { body: { action, data }, ...(controller ? { signal: controller.signal } : {}) });
+    if (error) throw await serverError(error);
+    if (result?.error) throw Object.assign(new Error(result.error), { status: result.status });
     return result;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  const supabase = getClient();
-  // Garante que a troca do ?code= do retorno do Google terminou antes
-  // de invocar a função, para a primeira chamada já ir autenticada.
-  await supabase.auth.getSession();
-  const { data: result, error } = await supabase.functions.invoke('barber', { body: { action, data } });
-  if (error) throw await serverError(error);
-  if (result?.error) throw Object.assign(new Error(result.error), { status: result.status });
-  return result;
 }
 export async function login() {
   if (qa) { await api('qaLogin'); location.reload(); return; }

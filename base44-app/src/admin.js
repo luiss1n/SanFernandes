@@ -3,7 +3,7 @@ import { attachPhoneMask, formatPhone } from './phone.js';
 import { nextAppointment, greeting, countdownLabel } from './next-appointment.js';
 import { filterCustomers } from './customer-search.js';
 import { reminderLink, comebackLink, monthShareLink } from './whatsapp.js';
-import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, weekBars, SOUND_KEY, THEME_KEY, soundEnabled, darkEnabled, createAlertSoundPlayer, soundButtonLabel } from './panel-live.js';
+import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, mergeWeekBaseline, panelRefreshDue, panelBusyStuck, PANEL_WATCHDOG_MS, PANEL_FETCH_TIMEOUT_MS, weekBars, SOUND_KEY, THEME_KEY, soundEnabled, darkEnabled, createAlertSoundPlayer, soundButtonLabel } from './panel-live.js';
 import { isPastDay, consultationFieldsVisible, manualSubmitLabel, pastDayWarning, gridTimes, groupTimes } from './manual-booking.js';
 import { shouldCompleteSwipe, swipeOffset, isHorizontalSwipe, canSwipeComplete, canUndoComplete, UNDO_MS } from './swipe-complete.js';
 
@@ -11,8 +11,21 @@ let day, version = 0;
 const paymentKeys = new Map();
 // Painel vivo (itens 4 e 8): linha de base da primeira carga, IDs já
 // avisados, última semana lida e timer único de atualização silenciosa.
-let liveBaselineAt = 0, liveWeek = null, liveTimer = null, liveContext = null, liveBusy = false;
+let liveBaselineAt = 0, liveWeek = null, liveTimer = null, liveContext = null, liveBusy = false, liveBusySince = 0, liveLastAttemptAt = 0;
 const liveAlerted = new Set();
+// Linha de base e IDs avisados sobrevivem ao reload de atualização
+// automática (sessionStorage): reserva feita enquanto a página
+// recarregava para a versão nova ainda avisa, sem repetir aviso velho.
+try {
+  liveBaselineAt = Number(sessionStorage.getItem('sf-panel-baseline')) || 0;
+  for (const id of JSON.parse(sessionStorage.getItem('sf-panel-alerted') || '[]')) liveAlerted.add(id);
+} catch {}
+const persistLiveState = () => {
+  try {
+    sessionStorage.setItem('sf-panel-baseline', String(liveBaselineAt));
+    sessionStorage.setItem('sf-panel-alerted', JSON.stringify([...liveAlerted].slice(-100)));
+  } catch {}
+};
 let liveAlerts = [];
 // Gesto A+C: aviso "Atendimento concluído" com Desfazer por alguns
 // segundos. O estado vive fora do render pra sobreviver ao refresh.
@@ -139,7 +152,7 @@ const appointmentCard = a => {
 
 export async function renderAdmin(root, { api, services, today, ownerName, refreshServices, onClientPreview, onLogout }, { silent = false } = {}) {
   day ||= today;
-  if (!liveBaselineAt) liveBaselineAt = Date.now();
+  if (!liveBaselineAt) { liveBaselineAt = Date.now(); persistLiveState(); }
   liveContext = { root, api, services, today, ownerName, refreshServices, onClientPreview, onLogout };
   applyPanelTheme();
   startPanelLive();
@@ -180,21 +193,23 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
     return `<section class="next-card" aria-label="Próximo atendimento"><button type="button" class="next-close" data-next-dismiss="${next.id}" aria-label="Fechar aviso do próximo atendimento">×</button><p class="eyebrow">PRÓXIMO ATENDIMENTO</p><strong class="next-hour">${h(timeLabel(next.start))}</strong><p class="next-who"><b>${h(next.attendee)}</b> · ${h(next.service_name)} · ${money(next.price_cents)}</p><span class="next-pill">${h(countdownLabel(next))}</span><div class="next-actions"><button class="button" data-admin="complete" data-id="${next.id}">Concluir</button><button class="button secondary" data-admin="no_show" data-id="${next.id}">Marcar falta</button>${waButton(reminderLink(next), 'Lembrar no WhatsApp', 'wa-on-dark')}</div></section>`;
   };
   try {
-    const data = await api('adminAgenda', { date: day });
+    const data = await api('adminAgenda', { date: day }, silent ? { timeoutMs: PANEL_FETCH_TIMEOUT_MS } : {});
     if (request !== version || location.hash !== '#painel') return;
     // Detecção de reserva nova (item 4) antes de trocar a tela.
     let fresh = newBookings(data.appointments, { baselineAt: liveBaselineAt, alertedIds: liveAlerted });
     const increased = increasedWeekDays(liveWeek, data.week).filter(d => d !== day);
+    const failedDays = [];
     for (const otherDay of increased) {
       try {
-        const other = await api('adminAgenda', { date: otherDay });
+        const other = await api('adminAgenda', { date: otherDay }, silent ? { timeoutMs: PANEL_FETCH_TIMEOUT_MS } : {});
         fresh = fresh.concat(newBookings(other.appointments, { baselineAt: liveBaselineAt, alertedIds: liveAlerted }));
-      } catch { /* dia extra falhou: o próximo ciclo tenta de novo */ }
+      } catch { failedDays.push(otherDay); /* base daquele dia não avança: próximo ciclo tenta de novo */ }
     }
-    liveWeek = data.week;
+    liveWeek = mergeWeekBaseline(liveWeek, data.week, failedDays);
     fresh = fresh.filter((a, i) => fresh.findIndex(b => b.id === a.id) === i);
     if (fresh.length) {
       fresh.forEach(a => { liveAlerted.add(a.id); liveAlerts.push(a); });
+      persistLiveState();
       void alertSound.play(); vibrateAlert();
     }
     const preserved = silent ? {
@@ -273,6 +288,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
           if (!isHorizontalSwipe(dx, dy)) return;
           dragging = true;
           card.classList.add('dragging');
+          card.dataset.draggingSince = String(Date.now());
           try { card.setPointerCapture(e.pointerId); } catch {}
         }
         const offset = swipeOffset(dx, width);
@@ -480,20 +496,47 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
   }
 }
 
-// Atualização silenciosa (item 8): a cada 30s e ao voltar para a aba/app,
-// sem recarregar a página. Modal aberto adia; fora do painel para.
+// Atualização silenciosa (item 8), igual em todo navegador/aparelho:
+// watchdog de 5s buscando a cada 15s, mais todos os gatilhos de retorno
+// (visibilitychange, focus, pageshow, online, toque vencido), porque
+// cada plataforma estrangula timer de um jeito — Safari/Chrome em
+// segundo plano, app instalado do iOS congelando timers, Android
+// economizando bateria. Modal realmente aberto adia; arrasto preso há
+// mais de 10s não adia para sempre; requisição pendurada expira e o
+// próximo ciclo tenta de novo. Sem clique nenhum o painel aberto
+// atualiza e avisa sozinho.
 function startPanelLive() {
   if (liveTimer) return;
+  const draggingNow = () => {
+    const card = document.querySelector('.swipe-card.dragging');
+    if (!card) return false;
+    const since = Number(card.dataset.draggingSince) || 0;
+    return !since || Date.now() - since < 10000;
+  };
   const tick = () => {
-    if (shouldDeferPanelRefresh({ hash: location.hash, dialogOpen: document.querySelector('#dialog')?.open || document.querySelector('.swipe-card.dragging'), hidden: document.hidden })) {
+    if (shouldDeferPanelRefresh({ hash: location.hash, dialogOpen: document.querySelector('#dialog')?.open || draggingNow(), hidden: document.hidden })) {
       if (location.hash !== '#painel') applyPanelTheme();
       return;
     }
-    if (liveBusy || !liveContext) return;
+    if (!liveContext) return;
+    if (liveBusy && !panelBusyStuck({ now: Date.now(), busySince: liveBusySince })) return;
+    if (!panelRefreshDue({ now: Date.now(), lastAttemptAt: liveLastAttemptAt })) return;
     liveBusy = true;
-    renderAdmin(liveContext.root, liveContext, { silent: true }).catch(() => {}).finally(() => { liveBusy = false; });
+    liveBusySince = Date.now();
+    liveLastAttemptAt = liveBusySince;
+    const attempt = liveBusySince;
+    renderAdmin(liveContext.root, liveContext, { silent: true })
+      .catch(() => {})
+      .finally(() => { if (liveBusySince === attempt) { liveBusy = false; liveBusySince = 0; } });
   };
-  liveTimer = setInterval(tick, 30000);
+  liveTimer = setInterval(tick, PANEL_WATCHDOG_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   window.addEventListener('focus', tick);
+  window.addEventListener('pageshow', tick);
+  window.addEventListener('online', tick);
+  window.addEventListener('hashchange', tick);
+  // Toque só põe em dia se o ritmo já venceu (timer estrangulado);
+  // nunca busca a mais por causa de clique.
+  window.addEventListener('pointerdown', tick);
+  window.addEventListener('touchend', tick);
 }
