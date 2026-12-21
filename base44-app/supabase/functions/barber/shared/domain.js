@@ -44,17 +44,23 @@ export function seed() {
     customers: [], appointments: [], payments: [], requests: [], blocks: [], lunch: [], audit: [], notices: [],
   };
 }
-function checkSlot(s, start, minutes, now, manual = false, exclude) {
+function checkSlot(s, start, minutes, now, manual = false, exclude, allowPast = false) {
   const day = dayOf(start), t = timeOf(start), n = new Date(start);
-  if (n <= now) fail('Esse horário já passou. Escolha outro horário.');
+  const past = n <= now;
+  // Só o barbeiro anota atendimento que já aconteceu (registro de controle,
+  // com confirmação na tela). Cliente continua sem reservar no passado.
+  if (past && !allowPast) fail('Esse horário já passou. Escolha outro horário.');
   if (!manual && day > horizon(now)) fail('Reservas online estão disponíveis para os próximos dois meses.');
   if (new Date(`${day}T12:00:00Z`).getUTCDay() === 0 || !/^\d{2}:(00|30)$/.test(t) || n.getUTCSeconds() || n.getUTCMilliseconds() || t < '09:00' || t > '18:30') fail('Escolha um horário da grade, de segunda a sábado, das 9h às 18h30.');
   if (t >= '11:30' && t < '13:00' && !(s.lunch.includes(day) && t === '11:30')) fail('Esse horário está reservado para o almoço.');
   const end = new Date(n.getTime() + minutes * 60000).toISOString();
   for (const a of s.appointments) {
-    if (a.id === exclude || !ACTIVE.includes(a.status) || dayOf(a.start) !== day || a.start >= end || a.end <= start) continue;
+    // No passado, concluído/falta também contam: anotar duas vezes o mesmo
+    // atendimento duplicaria o controle. No futuro, só ativo bloqueia.
+    const blocking = past && allowPast ? a.status !== 'cancelled' : ACTIVE.includes(a.status);
+    if (a.id === exclude || !blocking || dayOf(a.start) !== day || a.start >= end || a.end <= start) continue;
     // Tempo reservado bloqueia a grade; tempo estimado só gera aviso via warning().
-    fail('Esse horário acabou de ser ocupado. Escolha outro horário.');
+    fail(past ? 'Já existe um atendimento nesse horário. Escolha outro horário.' : 'Esse horário acabou de ser ocupado. Escolha outro horário.');
   }
   if (s.blocks.some(b => b.start < end && b.end > start)) fail('Esse horário está bloqueado pelo barbeiro.');
   return end;
@@ -353,7 +359,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const count = futureCount(s, number, now);
     if (!manual && count >= 2) fail('Você já tem dois agendamentos futuros. Cancele ou remarque um deles.');
     const minutes = service.consultation ? int(data.duration, 15, 480) : service.reserved_minutes;
-    const end = checkSlot(s, start, minutes, now, manual);
+    const end = checkSlot(s, start, minutes, now, manual, undefined, manual);
     const a = { id: uid(), customer_id: c?.id || null, created_by: user.id, phone: number, attendee, service_id: service.id, service_name: service.name, start, end, expected_minutes: service.consultation ? minutes : service.expected_minutes, delay_minutes: 0, price_cents: service.consultation ? int(data.price_cents) : service.price_cents, status: !manual && count ? 'pending' : 'confirmed', origin: manual ? 'manual' : 'online', revision: 0, request_key: key, scheduled_at: now.toISOString() };
     s.appointments.push(a); event(s, user, action, a.id, now); notify(s, a, 'Agendamento registrado. Consulte os detalhes em Meus horários.', now);
     return changed({ appointment: visible(s, a, now) });

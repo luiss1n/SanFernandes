@@ -3,6 +3,7 @@ import { attachPhoneMask, formatPhone } from './phone.js';
 import { nextAppointment, greeting, countdownLabel } from './next-appointment.js';
 import { filterCustomers } from './customer-search.js';
 import { reminderLink, comebackLink, monthShareLink } from './whatsapp.js';
+import { isPastDay, consultationFieldsVisible, manualSubmitLabel, pastDayWarning, gridTimes, groupTimes } from './manual-booking.js';
 
 let day, version = 0;
 const paymentKeys = new Map();
@@ -126,9 +127,115 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       modal('Ajustar valor do atendimento', `<label>Valor combinado em reais<input type="number" name="price" min="0" max="100000" step="0.01" value="${a.price_cents / 100}" required></label><p>O histórico dos pagamentos será mantido.</p><button class="button" type="submit">Salvar valor</button>`, values => act('adminChange', { id: a.id, action: 'price', price_cents: cents(values.get('price')) }));
     });
     guarded('#manual', () => {
-      const key = crypto.randomUUID();
-      modal('Novo atendimento', `<div class="form-stack"><label>Nome de quem será atendido<input name="attendee" minlength="2" maxlength="120" required></label><label>Telefone com DDD<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="(11) 99999-9999" required></label><label>Serviço<select name="service_id">${services.map(s => `<option value="${s.id}">${h(s.name)}</option>`).join('')}</select></label><label>Dia e horário<input name="start" type="datetime-local" value="${day}T09:00" required></label><p class="field-note">Para luzes e platinado, informe também o valor e a duração combinados.</p><label>Valor sob consulta, em reais<input name="price" type="number" min="0" max="100000" step="0.01"></label><label>Duração sob consulta, em minutos<input name="duration" type="number" min="15" max="480"></label><button class="button" type="submit">Cadastrar atendimento</button></div>`, values => act('adminReserve', { attendee: values.get('attendee'), phone: values.get('phone'), service_id: Number(values.get('service_id')), start: `${values.get('start')}:00-03:00`, price_cents: cents(values.get('price')), duration: Number(values.get('duration')), request_key: key }));
-      attachPhoneMask(document.querySelector('#dialog input[name="phone"]'));
+      // Novo atendimento simplificado (opção 1 + 5): serviço com preço da
+      // tabela, dia pelo botão de calendário, horários livres tocáveis e
+      // aviso com confirmação quando o dia já passou. Valor/duração só
+      // aparecem para serviço sob consulta.
+      let key = crypto.randomUUID();
+      const catalog = services.filter(sv => sv.active !== false);
+      const state = { serviceId: catalog[0]?.id, day, time: '', custom: false, pastConfirmedFor: null, slotsToken: 0 };
+      const serviceOf = () => catalog.find(sv => sv.id === state.serviceId);
+      const dayText = value => `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))}, ${dayLabel(value)}`;
+      modal('Novo atendimento', `<div class="form-stack manual-form"><label>Nome de quem será atendido<input name="attendee" minlength="2" maxlength="120" required autocomplete="off"></label><label>Telefone com DDD<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="(35) 99999-9999" required></label><fieldset class="manual-group"><legend>Serviço</legend><div class="manual-services">${catalog.map(sv => `<button type="button" class="manual-service" data-manual-service="${sv.id}" aria-pressed="${sv.id === state.serviceId}"><span class="manual-service-name">${h(sv.name)}<small>${sv.consultation ? 'valor combinado na hora' : `${sv.reserved_minutes} min reservados`}</small></span><strong>${sv.consultation ? 'sob consulta' : money(sv.price_cents)}</strong></button>`).join('')}</div></fieldset><div id="manual-consultation" hidden><p class="field-note">Serviço sob consulta: informe o valor e a duração combinados.</p><div class="manual-consultation-fields"><label>Valor combinado, em reais<input name="price" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></label><label>Duração combinada, em minutos<input name="duration" type="number" min="15" max="480" step="15" inputmode="numeric"></label></div></div><div class="manual-group"><span class="manual-legend">Dia</span><label class="date-button manual-date"><span class="date-button-face">${icon('calendar')}<span id="manual-day-label">${h(dayText(state.day))}</span><span class="date-button-chevron" aria-hidden="true">${icon('back')}</span></span><input type="date" id="manual-date" aria-label="Escolher o dia" value="${state.day}"></label><div id="manual-past-warning"></div></div><div class="manual-group"><span class="manual-legend" id="manual-slots-legend">Horários livres</span><div id="manual-slots" aria-live="polite"></div><button type="button" class="text-button manual-custom-toggle" id="manual-custom-toggle" aria-expanded="false">Outro horário</button><label id="manual-custom" hidden>Horário do encaixe<input type="time" id="manual-custom-time" step="1800"></label></div><button class="button manual-submit" type="submit" id="manual-submit">${h(manualSubmitLabel(serviceOf()))}</button></div>`, values => {
+        const service = serviceOf();
+        if (!service) throw new Error('Escolha um serviço.');
+        if (isPastDay(state.day, today) && state.pastConfirmedFor !== state.day) throw new Error('Esse dia já passou. Confirme no aviso para registrar mesmo assim, ou volte e troque o dia.');
+        const time = state.custom ? document.querySelector('#manual-custom-time')?.value : state.time;
+        if (!/^\d{2}:\d{2}$/.test(time || '')) throw new Error('Escolha um horário.');
+        const consultation = consultationFieldsVisible(service);
+        const priceCents = consultation ? cents(values.get('price')) : undefined;
+        const duration = consultation ? Number(values.get('duration')) : undefined;
+        if (consultation && (!priceCents || !duration)) throw new Error('Informe o valor e a duração combinados para esse serviço.');
+        return act('adminReserve', { attendee: values.get('attendee'), phone: values.get('phone'), service_id: service.id, start: `${state.day}T${time}:00-03:00`, price_cents: priceCents, duration, request_key: key });
+      });
+      const dialog = document.querySelector('#dialog');
+      attachPhoneMask(dialog.querySelector('input[name="phone"]'));
+      const submit = dialog.querySelector('#manual-submit');
+      const priceInput = dialog.querySelector('input[name="price"]');
+      const refreshSubmit = () => {
+        submit.textContent = manualSubmitLabel(serviceOf(), priceInput?.value ? cents(priceInput.value) : undefined);
+        submit.disabled = isPastDay(state.day, today) && state.pastConfirmedFor !== state.day;
+      };
+      const renderWarning = () => {
+        const warning = pastDayWarning(state.day, today);
+        const box = dialog.querySelector('#manual-past-warning');
+        if (!warning || state.pastConfirmedFor === state.day) { box.innerHTML = ''; refreshSubmit(); return; }
+        box.innerHTML = `<div class="manual-past" role="alertdialog" aria-label="${h(warning.title)}"><strong>${h(warning.title)}</strong><p>${h(warning.text)}</p><div class="manual-past-actions"><button type="button" class="button secondary" id="manual-past-back">${h(warning.backLabel)}</button><button type="button" class="button" id="manual-past-confirm">${h(warning.confirmLabel)}</button></div></div>`;
+        box.querySelector('#manual-past-back').onclick = () => {
+          state.day = today; state.time = ''; state.pastConfirmedFor = null; key = crypto.randomUUID();
+          dialog.querySelector('#manual-date').value = today;
+          dialog.querySelector('#manual-day-label').textContent = dayText(today);
+          renderWarning(); loadManualSlots();
+          dialog.querySelector('#manual-date').focus();
+        };
+        box.querySelector('#manual-past-confirm').onclick = () => { state.pastConfirmedFor = state.day; renderWarning(); submit.focus(); };
+        refreshSubmit();
+      };
+      const renderSlots = times => {
+        const box = dialog.querySelector('#manual-slots');
+        const groups = groupTimes(times);
+        dialog.querySelector('#manual-slots-legend').textContent = isPastDay(state.day, today) ? 'Horário do atendimento' : 'Horários livres';
+        if (!groups.length) {
+          box.innerHTML = '<p class="manual-slots-empty">Nenhum horário livre nesse dia. Troque o dia ou use “Outro horário” para encaixar.</p>';
+          return;
+        }
+        box.innerHTML = groups.map(group => `<h3 class="period">${icon(group.label === 'Manhã' ? 'sun' : 'afternoon')}<span>${group.label}</span><small>${group.times.length} ${group.times.length === 1 ? 'horário' : 'horários'}</small></h3><div class="slots manual-slots">${group.times.map(t => `<button type="button" class="slot${!state.custom && t === state.time ? ' selected' : ''}" data-manual-time="${t}" aria-pressed="${!state.custom && t === state.time}">${t}</button>`).join('')}</div>`).join('');
+        box.querySelectorAll('[data-manual-time]').forEach(el => el.onclick = () => {
+          state.time = el.dataset.manualTime; state.custom = false; key = crypto.randomUUID();
+          box.querySelectorAll('[data-manual-time]').forEach(other => { const on = other === el; other.classList.toggle('selected', on); other.setAttribute('aria-pressed', String(on)); });
+        });
+      };
+      const loadManualSlots = async () => {
+        const service = serviceOf();
+        const token = ++state.slotsToken;
+        // Dia passado e sob consulta: a disponibilidade não lista (passado
+        // não é reservável online; sob consulta não tem duração fixa), então
+        // mostra a grade e o servidor valida choque, almoço e bloqueio.
+        if (!service || service.consultation || isPastDay(state.day, today)) {
+          // Sob consulta hoje: só horários que ainda vêm (anotação de hoje
+          // cedo continua possível pelo "Outro horário").
+          const nowTime = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+          const times = gridTimes().filter(t => state.day !== today || isPastDay(state.day, today) || t > nowTime);
+          renderSlots(times); return;
+        }
+        dialog.querySelector('#manual-slots').innerHTML = '<p class="manual-slots-empty" role="status">Buscando horários livres…</p>';
+        try {
+          const result = await api('availability', { date: state.day, service_id: service.id });
+          if (token !== state.slotsToken || !dialog.open) return;
+          const times = result.slots.map(slot => slot.time);
+          if (state.time && !times.includes(state.time)) state.time = '';
+          renderSlots(times);
+        } catch (e) {
+          if (token !== state.slotsToken || !dialog.open) return;
+          dialog.querySelector('#manual-slots').innerHTML = `<p class="manual-slots-empty">${h(e.message)}</p>`;
+        }
+      };
+      dialog.querySelectorAll('[data-manual-service]').forEach(el => el.onclick = () => {
+        state.serviceId = Number(el.dataset.manualService); state.time = ''; key = crypto.randomUUID();
+        dialog.querySelectorAll('[data-manual-service]').forEach(other => other.setAttribute('aria-pressed', String(other === el)));
+        dialog.querySelector('#manual-consultation').hidden = !consultationFieldsVisible(serviceOf());
+        refreshSubmit(); loadManualSlots();
+      });
+      const dateInput = dialog.querySelector('#manual-date');
+      dateInput.onchange = () => {
+        if (!dateInput.value) return;
+        state.day = dateInput.value; state.time = ''; key = crypto.randomUUID();
+        dialog.querySelector('#manual-day-label').textContent = dayText(state.day);
+        renderWarning(); loadManualSlots();
+      };
+      dateInput.onclick = () => { if (typeof dateInput.showPicker === 'function') { try { dateInput.showPicker(); } catch { dateInput.focus(); } } };
+      const customToggle = dialog.querySelector('#manual-custom-toggle');
+      customToggle.onclick = () => {
+        state.custom = !state.custom; key = crypto.randomUUID();
+        dialog.querySelector('#manual-custom').hidden = !state.custom;
+        customToggle.setAttribute('aria-expanded', String(state.custom));
+        customToggle.textContent = state.custom ? 'Voltar aos horários livres' : 'Outro horário';
+        if (state.custom) dialog.querySelector('#manual-custom-time').focus();
+        loadManualSlots();
+      };
+      priceInput.addEventListener('input', refreshSubmit);
+      renderWarning();
+      loadManualSlots();
     });
     guarded('#block', () => modal('Bloquear um período', `<div class="form-stack"><label>Início<input name="start" type="datetime-local" value="${day}T09:00" required></label><label>Fim<input name="end" type="datetime-local" value="${day}T10:00" required></label><label>Motivo<input name="reason" required minlength="2" maxlength="120"></label><button class="button" type="submit">Bloquear período</button></div>`, values => act('block', { start: `${values.get('start')}:00-03:00`, end: `${values.get('end')}:00-03:00`, reason: values.get('reason') })));
     guarded('[data-unblock]', el => act('unblock', { id: el.dataset.unblock }));
