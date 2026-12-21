@@ -372,7 +372,16 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
       return changed({ appointment: visible(s, a, now), requested, message: requested ? 'Pedido enviado ao barbeiro.' : 'Agendamento atualizado.' });
     }
     const current = visible(s, a, now).status;
-    if (['approve', 'refuse'].includes(data.action)) {
+    // Concluir, falta, atraso, valor e reabrir são só do barbeiro:
+    // pela ação 'change' o cliente só cancela/remarca (acima).
+    if (action !== 'adminChange') fail('Ação inválida.', 400);
+    if (data.action === 'reopen') {
+      // Desfazer do arrastar pra concluir: volta pra confirmado, mas
+      // nunca por cima de pagamento já lançado.
+      if (current !== 'completed') fail('Esse atendimento não está concluído.');
+      if (s.payments.some(p => p.appointment_id === a.id)) fail('Já existe pagamento lançado neste atendimento, então ele não pode ser reaberto.');
+      a.status = 'confirmed';
+    } else if (['approve', 'refuse'].includes(data.action)) {
       if (current !== 'pending') fail('Essa reserva não está aguardando aprovação.');
       a.status = data.action === 'approve' ? 'confirmed' : 'cancelled';
     } else if (['complete', 'no_show'].includes(data.action)) {

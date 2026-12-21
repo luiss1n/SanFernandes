@@ -3,10 +3,48 @@ import { attachPhoneMask, formatPhone } from './phone.js';
 import { nextAppointment, greeting, countdownLabel } from './next-appointment.js';
 import { filterCustomers } from './customer-search.js';
 import { reminderLink, comebackLink, monthShareLink } from './whatsapp.js';
+import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, weekBars, SOUND_KEY, THEME_KEY, soundEnabled, darkEnabled } from './panel-live.js';
 import { isPastDay, consultationFieldsVisible, manualSubmitLabel, pastDayWarning, gridTimes, groupTimes } from './manual-booking.js';
+import { shouldCompleteSwipe, swipeOffset, isHorizontalSwipe, canSwipeComplete, canUndoComplete, UNDO_MS } from './swipe-complete.js';
 
 let day, version = 0;
 const paymentKeys = new Map();
+// Painel vivo (itens 4 e 8): linha de base da primeira carga, IDs já
+// avisados, última semana lida e timer único de atualização silenciosa.
+let liveBaselineAt = 0, liveWeek = null, liveTimer = null, liveContext = null, liveBusy = false, userInteracted = false;
+const liveAlerted = new Set();
+let liveAlerts = [];
+// Gesto A+C: aviso "Atendimento concluído" com Desfazer por alguns
+// segundos. O estado vive fora do render pra sobreviver ao refresh.
+let undoComplete = null, undoTimer = null;
+const undoBar = () => undoComplete ? `<div class="undo-bar" role="status"><span>Atendimento concluído${undoComplete.canUndo ? '' : ' · pagamento já lançado, sem desfazer'}</span>${undoComplete.canUndo ? '<button type="button" class="undo-button" id="undo-complete">Desfazer</button>' : ''}</div>` : '';
+const pref = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const setPref = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+const applyPanelTheme = () => document.body.classList.toggle('panel-dark', location.hash === '#painel' && darkEnabled(pref(THEME_KEY)));
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', () => { userInteracted = true; }, { once: true });
+  window.addEventListener('keydown', () => { userInteracted = true; }, { once: true });
+  window.addEventListener('hashchange', applyPanelTheme);
+}
+function playAlertSound() {
+  if (!soundEnabled(pref(SOUND_KEY)) || !userInteracted) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = playAlertSound.ctx ||= new Ctx();
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    [880, 1174].forEach((freq, i) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = freq; osc.type = 'sine';
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + i * 0.16 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.16 + 0.15);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.16); osc.stop(ctx.currentTime + i * 0.16 + 0.16);
+    });
+  } catch { /* som é enfeite: bloqueio do navegador nunca quebra o painel */ }
+}
+const vibrateAlert = () => { try { navigator.vibrate?.([90, 50, 90]); } catch {} };
 const methods = '<option value="pix">Pix</option><option value="cash">Dinheiro</option><option value="card">Cartão</option>';
 const cents = value => Math.round(Number(String(value).replace(',', '.')) * 100);
 const methodLabels = { pix: 'Pix', cash: 'Dinheiro', card: 'Cartão' };
@@ -52,6 +90,17 @@ function weekStrip(week, selected, today) {
     return `<button type="button" class="week-day${isSelected ? ' selected' : ''}${isToday ? ' today' : ''}" data-week-day="${d.date}" aria-pressed="${isSelected}" aria-label="${h(label)}"><span class="week-dow">${h(weekday)}${isToday ? '<i class="week-dot" aria-hidden="true"></i>' : ''}</span><strong>${Number(d.date.slice(8))}</strong><span class="week-count">${count ? `${count} atend.` : 'livre'}</span><span class="week-value">${h(compactMoney(d.expected_cents))}</span></button>`;
   }).join('')}</div></section>`;
 }
+// Gráfico da semana (item 10): barras do previsto por dia, dos mesmos
+// dados week da faixa; clicar numa barra troca o dia como na faixa.
+function weekChart(week, selected, today) {
+  const bars = weekBars(week);
+  if (!bars.length) return '';
+  return `<section class="week-chart" aria-label="Gráfico da semana"><p class="week-title">Previsto nos próximos 7 dias</p><div class="week-bars">${bars.map(b => {
+    const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${b.date}T12:00:00Z`));
+    const label = `${dayLabel(b.date)}${b.date === today ? ' (hoje)' : ''}: ${b.count} ${b.count === 1 ? 'atendimento' : 'atendimentos'}, previsto ${money(b.cents)}`;
+    return `<button type="button" class="week-bar-col${b.date === selected ? ' selected' : ''}${b.date === today ? ' today' : ''}" data-week-day="${b.date}" aria-pressed="${b.date === selected}" aria-label="${h(label)}"><span class="week-bar-value">${h(compactMoney(b.cents))}</span><span class="week-bar-track"><span class="week-bar" style="height:${b.percent}%"></span></span><span class="week-bar-count">${b.count || ''}</span><span class="week-bar-dow">${h(weekday.replace('.', ''))} ${Number(b.date.slice(8))}</span></button>`;
+  }).join('')}</div></section>`;
+}
 // Clientes sumidos em <details> próprio, colado no de Clientes: é lista de
 // ação ocasional, então não ocupa a tela principal, mas o contador no
 // título avisa sem precisar abrir. Zerado continua visível com mensagem
@@ -67,20 +116,37 @@ function awaySection(away) {
     return `<div class="management-row"><div><strong>${h(c.name)}</strong><p>${h(formatPhone(c.phone))} · ${h(last)}</p></div>${waButton(comebackLink(c), 'Chamar no WhatsApp')}</div>`;
   }).join('');
   const note = total > away.customers.length ? `<p class="away-note">Mostrando os ${away.customers.length} mais sumidos de ${total}.</p>` : '';
-  return `<details class="panel"><summary>Clientes sumidos <span class="away-count">${total}</span></summary>${away.customers.length ? rows + note : '<p class="away-empty">Nenhum cliente sumido no momento. A clientela está em dia!</p>'}</details>`;
+  return `<details class="panel"><summary>Clientes sumidos <span class="away-count">${total}</span></summary>${away.customers.length ? rows + note : '<p class="away-empty">Nenhum cliente sumido no momento. A clientela está em dia!</p>'}</details>${undoBar()}`;
 }
 // Quebra do recebido do dia por método, dentro do cartão Recebido no dia.
 const dayMethods = byMethod => byMethod && typeof byMethod === 'object'
   ? `<div class="day-methods">${Object.entries(methodLabels).map(([key, name]) => `<span>${name} <strong>${money(byMethod[key] || 0)}</strong></span>`).join('')}</div>`
   : '';
 
-export async function renderAdmin(root, { api, services, today, ownerName, refreshServices, onClientPreview, onLogout }) {
+// Cartão do atendimento. Ativo (confirmado/pendente) ganha o gesto
+// A+C: arrastar pra direita revela o fundo verde e conclui; o botão
+// Concluir continua sendo o caminho principal.
+const appointmentCard = a => {
+  const inner = `<div class="admin-time">${h(timeLabel(a.start))}<small>${h(timeLabel(a.end))}</small></div><div class="appointment-info"><span class="badge ${h(a.status)}">${h(statusLabel[a.status])}</span><h2>${h(a.attendee)}</h2><p>${h(a.service_name)} · ${h(formatPhone(a.phone))}</p><p>${money(a.price_cents)} · Recebido ${money(a.paid_cents)}${a.delay_minutes ? ` · Atraso ${a.delay_minutes} min` : ''}</p><div class="actions">${['confirmed', 'pending'].includes(a.status) ? `<button class="button secondary" data-admin="complete" data-id="${a.id}">Concluir</button><button class="text-button" data-admin="no_show" data-id="${a.id}">Marcar falta</button>${waButton(reminderLink(a), 'Lembrar no WhatsApp')}` : ''}${a.status === 'pending' ? `<button class="button secondary" data-admin="approve" data-id="${a.id}">Aprovar reserva</button><button class="text-button danger" data-admin="refuse" data-id="${a.id}">Recusar reserva</button>` : ''}<button class="button secondary" data-payment="${a.id}">Registrar pagamento</button><button class="text-button" data-delay="${a.id}">Informar atraso</button><button class="text-button" data-price="${a.id}">Ajustar valor</button>${a.status !== 'cancelled' ? `<button class="text-button danger" data-admin="cancel" data-id="${a.id}">Cancelar</button>` : ''}</div></div>`;
+  if (!canSwipeComplete(a.status)) return `<article class="admin-appointment">${inner}</article>`;
+  return `<div class="swipe-wrap"><div class="swipe-bg" aria-hidden="true"><span>Concluir ✓</span></div><article class="admin-appointment swipe-card" data-swipe-complete="${a.id}">${inner}</article></div>`;
+};
+
+export async function renderAdmin(root, { api, services, today, ownerName, refreshServices, onClientPreview, onLogout }, { silent = false } = {}) {
   day ||= today;
+  if (!liveBaselineAt) liveBaselineAt = Date.now();
+  liveContext = { root, api, services, today, ownerName, refreshServices, onClientPreview, onLogout };
+  applyPanelTheme();
+  startPanelLive();
   const request = ++version;
-  root.innerHTML = '<p class="loading" role="status">Abrindo a agenda do barbeiro…</p>';
+  if (!silent) root.innerHTML = '<p class="loading" role="status">Abrindo a agenda do barbeiro…</p>';
   const refresh = () => renderAdmin(root, { api, services, today, ownerName, refreshServices, onClientPreview, onLogout });
-  const topActions = `<div class="admin-top-actions">${onClientPreview ? '<button type="button" class="button secondary" id="client-preview">Ver como cliente</button>' : ''}${onLogout ? '<button type="button" class="text-button danger" id="admin-logout">Sair</button>' : ''}</div>`;
+  const topActions = `<div class="admin-top-actions"><button type="button" class="button secondary" id="panel-sound" aria-pressed="${soundEnabled(pref(SOUND_KEY))}">${soundEnabled(pref(SOUND_KEY)) ? 'Som ligado' : 'Som desligado'}</button><button type="button" class="button secondary" id="panel-theme" aria-pressed="${darkEnabled(pref(THEME_KEY))}">${darkEnabled(pref(THEME_KEY)) ? 'Modo claro' : 'Modo escuro'}</button>${onClientPreview ? '<button type="button" class="button secondary" id="client-preview">Ver como cliente</button>' : ''}${onLogout ? '<button type="button" class="text-button danger" id="admin-logout">Sair</button>' : ''}</div>`;
   const bindTopActions = () => {
+    const soundButton = root.querySelector('#panel-sound');
+    if (soundButton) soundButton.onclick = () => { const on = !soundEnabled(pref(SOUND_KEY)); setPref(SOUND_KEY, on ? 'on' : 'off'); soundButton.textContent = on ? 'Som ligado' : 'Som desligado'; soundButton.setAttribute('aria-pressed', String(on)); if (on) { userInteracted = true; playAlertSound(); } };
+    const themeButton = root.querySelector('#panel-theme');
+    if (themeButton) themeButton.onclick = () => { const dark = !darkEnabled(pref(THEME_KEY)); setPref(THEME_KEY, dark ? 'dark' : 'light'); applyPanelTheme(); themeButton.textContent = dark ? 'Modo claro' : 'Modo escuro'; themeButton.setAttribute('aria-pressed', String(dark)); };
     const preview = root.querySelector('#client-preview'); if (preview) preview.onclick = () => onClientPreview();
     const logoutButton = root.querySelector('#admin-logout'); if (logoutButton) logoutButton.onclick = async () => { try { await onLogout(); } catch (e) { toast(e.message); } };
   };
@@ -94,8 +160,37 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
   try {
     const data = await api('adminAgenda', { date: day });
     if (request !== version || location.hash !== '#painel') return;
-    root.innerHTML = `<div class="page-heading admin-heading"><div><p class="eyebrow">PAINEL DO BARBEIRO</p><h1 tabindex="-1">${h(greeting())}${ownerName ? `, ${h(ownerName)}` : ''}</h1><p class="subtitle">${h(dayLabel(day))} · SAN FERNANDES</p></div>${topActions}</div>${nextCard(data)}${weekStrip(data.week, day, today)}<div class="admin-toolbar"><label>Dia da agenda<input type="date" id="admin-date" value="${day}"></label><button class="button" id="manual">Novo atendimento</button><button class="button secondary" id="block">Bloquear período</button><button class="button secondary" id="backup">Exportar backup</button></div><div class="metrics"><article><span>Recebido no dia</span><strong>${money(data.received_cents)}</strong><small>Movimentos pela data do pagamento</small>${dayMethods(data.day_by_method)}</article><article><span>A receber</span><strong>${money(data.due_cents)}</strong><small>Atendimentos concluídos deste dia</small></article><article><span>Atendimentos</span><strong>${data.appointments.filter(a => a.status !== 'cancelled').length}</strong><small>Reservas ativas e atendimentos do dia</small></article></div>${monthSection(data.month)}<div class="admin-lunch"><span>Início às 11h30: <strong>${data.lunch_unlocked ? 'liberado' : 'reservado para almoço'}</strong></span><button class="text-button" id="lunch">${data.lunch_unlocked ? 'Bloquear 11h30' : 'Liberar 11h30'}</button></div><p id="admin-error" class="error" role="alert"></p><div class="admin-list">${data.appointments.length ? data.appointments.map(a => `<article class="admin-appointment"><div class="admin-time">${h(timeLabel(a.start))}<small>${h(timeLabel(a.end))}</small></div><div class="appointment-info"><span class="badge ${h(a.status)}">${h(statusLabel[a.status])}</span><h2>${h(a.attendee)}</h2><p>${h(a.service_name)} · ${h(formatPhone(a.phone))}</p><p>${money(a.price_cents)} · Recebido ${money(a.paid_cents)}${a.delay_minutes ? ` · Atraso ${a.delay_minutes} min` : ''}</p><div class="actions">${['confirmed', 'pending'].includes(a.status) ? `<button class="button secondary" data-admin="complete" data-id="${a.id}">Concluir</button><button class="text-button" data-admin="no_show" data-id="${a.id}">Marcar falta</button>${waButton(reminderLink(a), 'Lembrar no WhatsApp')}` : ''}${a.status === 'pending' ? `<button class="button secondary" data-admin="approve" data-id="${a.id}">Aprovar reserva</button><button class="text-button danger" data-admin="refuse" data-id="${a.id}">Recusar reserva</button>` : ''}<button class="button secondary" data-payment="${a.id}">Registrar pagamento</button><button class="text-button" data-delay="${a.id}">Informar atraso</button><button class="text-button" data-price="${a.id}">Ajustar valor</button>${a.status !== 'cancelled' ? `<button class="text-button danger" data-admin="cancel" data-id="${a.id}">Cancelar</button>` : ''}</div></div></article>`).join('') : '<div class="empty"><span>' + icon('calendar') + '</span><h2>Agenda livre por aqui.</h2><p>As reservas deste dia aparecem aqui.</p></div>'}</div>${data.blocks.length ? `<section class="panel"><h2>Períodos bloqueados</h2>${data.blocks.map(b => `<div class="management-row"><div><strong>${h(timeLabel(b.start))}–${h(timeLabel(b.end))}</strong><p>${h(b.reason)}</p></div><button class="text-button" data-unblock="${b.id}">Liberar</button></div>`).join('')}</section>` : ''}${data.requests.length ? `<section class="panel"><h2>Pedidos de alteração</h2>${data.requests.map(r => `<div class="management-row"><div><strong>${h(r.appointment.attendee)}</strong><p>${r.action === 'cancel' ? 'Cancelar atendimento' : `Remarcar para ${h(dayLabel(r.start.slice(0, 10)))} às ${h(timeLabel(r.start))}`}</p></div><div class="actions"><button class="button secondary" data-decide="${r.id}" data-approve="true">Aprovar pedido</button><button class="text-button danger" data-decide="${r.id}" data-approve="false">Recusar pedido</button></div></div>`).join('')}</section>` : ''}<details class="panel"><summary>Serviços e preços</summary>${data.services.filter(s => !s.consultation).map(s => `<div class="management-row"><div><strong>${h(s.name)}</strong><p>${money(s.price_cents)} · Reserva ${s.reserved_minutes} min · Estimativa ${s.expected_minutes} min</p></div><button class="text-button" data-service-edit="${s.id}">Editar serviço</button></div>`).join('')}</details>${awaySection(data.away_customers)}<details class="panel"><summary>Clientes</summary>${data.customers.length ? `<div class="customer-search"><input type="search" id="customer-search" placeholder="Buscar por nome ou telefone" aria-label="Buscar cliente por nome, telefone ou e-mail" autocomplete="off"><p class="customer-count" id="customer-count" role="status">${customerCount(data.customers.length, data.customers.length)}</p></div><div id="customer-list">${data.customers.map(customerRow).join('')}</div>` : '<p>Nenhum cliente cadastrado.</p>'}</details>`;
+    // Detecção de reserva nova (item 4) antes de trocar a tela.
+    let fresh = newBookings(data.appointments, { baselineAt: liveBaselineAt, alertedIds: liveAlerted });
+    const increased = increasedWeekDays(liveWeek, data.week).filter(d => d !== day);
+    for (const otherDay of increased) {
+      try {
+        const other = await api('adminAgenda', { date: otherDay });
+        fresh = fresh.concat(newBookings(other.appointments, { baselineAt: liveBaselineAt, alertedIds: liveAlerted }));
+      } catch { /* dia extra falhou: o próximo ciclo tenta de novo */ }
+    }
+    liveWeek = data.week;
+    fresh = fresh.filter((a, i) => fresh.findIndex(b => b.id === a.id) === i);
+    if (fresh.length) {
+      fresh.forEach(a => { liveAlerted.add(a.id); liveAlerts.push(a); });
+      playAlertSound(); vibrateAlert();
+    }
+    const preserved = silent ? {
+      scrollY: window.scrollY,
+      search: root.querySelector('#customer-search')?.value || '',
+      searchFocused: document.activeElement?.id === 'customer-search',
+      openDetails: [...root.querySelectorAll('details.panel')].map(d => d.open),
+    } : null;
+    root.innerHTML = `<div class="page-heading admin-heading"><div><p class="eyebrow">PAINEL DO BARBEIRO</p><h1 tabindex="-1">${h(greeting())}${ownerName ? `, ${h(ownerName)}` : ''}</h1><p class="subtitle">${h(dayLabel(day))} · SAN FERNANDES</p></div>${topActions}</div>${liveAlerts.length ? `<div class="live-alerts">${liveAlerts.map(a => `<section class="live-alert" role="status"><div><strong>Reserva nova</strong><p>${h(a.attendee)} · ${h(a.service_name)} · ${h(dayLabel(a.start.slice(0, 10)))} às ${h(timeLabel(a.start))}</p></div><button type="button" class="live-alert-close" data-live-dismiss="${h(a.id)}" aria-label="Fechar aviso de reserva nova">×</button></section>`).join('')}</div>` : ''}${nextCard(data)}${weekStrip(data.week, day, today)}${weekChart(data.week, day, today)}<div class="admin-toolbar"><label>Dia da agenda<input type="date" id="admin-date" value="${day}"></label><button class="button" id="manual">Novo atendimento</button><button class="button secondary" id="block">Bloquear período</button><button class="button secondary" id="backup">Exportar backup</button></div><div class="metrics"><article><span>Recebido no dia</span><strong>${money(data.received_cents)}</strong><small>Movimentos pela data do pagamento</small>${dayMethods(data.day_by_method)}</article><article><span>A receber</span><strong>${money(data.due_cents)}</strong><small>Atendimentos concluídos deste dia</small></article><article><span>Atendimentos</span><strong>${data.appointments.filter(a => a.status !== 'cancelled').length}</strong><small>Reservas ativas e atendimentos do dia</small></article></div>${monthSection(data.month)}<div class="admin-lunch"><span>Início às 11h30: <strong>${data.lunch_unlocked ? 'liberado' : 'reservado para almoço'}</strong></span><button class="text-button" id="lunch">${data.lunch_unlocked ? 'Bloquear 11h30' : 'Liberar 11h30'}</button></div><p id="admin-error" class="error" role="alert"></p><div class="admin-list">${data.appointments.length ? data.appointments.map(appointmentCard).join('') : '<div class="empty"><span>' + icon('calendar') + '</span><h2>Agenda livre por aqui.</h2><p>As reservas deste dia aparecem aqui.</p></div>'}</div>${data.blocks.length ? `<section class="panel"><h2>Períodos bloqueados</h2>${data.blocks.map(b => `<div class="management-row"><div><strong>${h(timeLabel(b.start))}–${h(timeLabel(b.end))}</strong><p>${h(b.reason)}</p></div><button class="text-button" data-unblock="${b.id}">Liberar</button></div>`).join('')}</section>` : ''}${data.requests.length ? `<section class="panel"><h2>Pedidos de alteração</h2>${data.requests.map(r => `<div class="management-row"><div><strong>${h(r.appointment.attendee)}</strong><p>${r.action === 'cancel' ? 'Cancelar atendimento' : `Remarcar para ${h(dayLabel(r.start.slice(0, 10)))} às ${h(timeLabel(r.start))}`}</p></div><div class="actions"><button class="button secondary" data-decide="${r.id}" data-approve="true">Aprovar pedido</button><button class="text-button danger" data-decide="${r.id}" data-approve="false">Recusar pedido</button></div></div>`).join('')}</section>` : ''}<details class="panel"><summary>Serviços e preços</summary>${data.services.filter(s => !s.consultation).map(s => `<div class="management-row"><div><strong>${h(s.name)}</strong><p>${money(s.price_cents)} · Reserva ${s.reserved_minutes} min · Estimativa ${s.expected_minutes} min</p></div><button class="text-button" data-service-edit="${s.id}">Editar serviço</button></div>`).join('')}</details>${awaySection(data.away_customers)}<details class="panel"><summary>Clientes</summary>${data.customers.length ? `<div class="customer-search"><input type="search" id="customer-search" placeholder="Buscar por nome ou telefone" aria-label="Buscar cliente por nome, telefone ou e-mail" autocomplete="off"><p class="customer-count" id="customer-count" role="status">${customerCount(data.customers.length, data.customers.length)}</p></div><div id="customer-list">${data.customers.map(customerRow).join('')}</div>` : '<p>Nenhum cliente cadastrado.</p>'}</details>`;
     bindTopActions();
+    root.querySelectorAll('[data-live-dismiss]').forEach(el => el.onclick = () => { liveAlerts = liveAlerts.filter(a => a.id !== el.dataset.liveDismiss); el.closest('.live-alert')?.remove(); });
+    if (preserved) {
+      const searchInput = root.querySelector('#customer-search');
+      if (searchInput && preserved.search) searchInput.value = preserved.search;
+      [...root.querySelectorAll('details.panel')].forEach((d, i) => { if (preserved.openDetails[i]) d.open = true; });
+      window.scrollTo(0, preserved.scrollY);
+      if (preserved.searchFocused && searchInput) searchInput.focus({ preventScroll: true });
+    }
     const dismissNext = root.querySelector('[data-next-dismiss]');
     if (dismissNext) dismissNext.onclick = () => { try { sessionStorage.setItem('sf-next-dismissed', dismissNext.dataset.nextDismiss); } catch {} dismissNext.closest('.next-card')?.remove(); };
     const act = async (action, values) => { await api(action, values); toast('Agenda atualizada.'); await refresh(); };
@@ -104,6 +199,85 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       try { await fn(el); } catch (e) { const error = root.querySelector('#admin-error'); if (error) error.textContent = e.message; }
       finally { if (el.isConnected) el.disabled = false; }
     });
+    const showUndo = a => {
+      undoComplete = { id: a.id, canUndo: canUndoComplete(a) };
+      clearTimeout(undoTimer);
+      undoTimer = setTimeout(() => { undoComplete = null; root.querySelector('.undo-bar')?.remove(); }, UNDO_MS);
+    };
+    const completeWithUndo = async a => {
+      await api('adminChange', { id: a.id, action: 'complete' });
+      showUndo(a);
+      await refresh();
+    };
+    const undoButton = root.querySelector('#undo-complete');
+    if (undoButton) undoButton.onclick = async () => {
+      if (undoButton.disabled || !undoComplete) return;
+      undoButton.disabled = true;
+      try {
+        await api('adminChange', { id: undoComplete.id, action: 'reopen' });
+        undoComplete = null; clearTimeout(undoTimer);
+        toast('Conclusão desfeita.');
+        await refresh();
+      } catch (e) {
+        undoComplete = null; clearTimeout(undoTimer);
+        root.querySelector('.undo-bar')?.remove();
+        const error = root.querySelector('#admin-error'); if (error) error.textContent = e.message;
+      }
+    };
+    // Gesto A+C nos cartões ativos (toque e mouse). Começar em botão,
+    // link ou campo não arrasta; rolagem vertical cancela o gesto.
+    root.querySelectorAll('[data-swipe-complete]').forEach(card => {
+      const a = data.appointments.find(x => x.id === card.dataset.swipeComplete);
+      if (!a) return;
+      let startX = 0, startY = 0, tracking = false, dragging = false, width = 0;
+      const wrap = card.closest('.swipe-wrap');
+      const reset = () => {
+        card.classList.remove('dragging');
+        card.classList.add('swipe-return');
+        card.style.transform = '';
+        wrap?.style.setProperty('--swipe-progress', '0');
+        setTimeout(() => card.classList.remove('swipe-return'), 260);
+      };
+      card.addEventListener('pointerdown', e => {
+        if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('button, a, input, select, textarea, label')) return;
+        startX = e.clientX; startY = e.clientY; tracking = true; dragging = false;
+        width = card.getBoundingClientRect().width;
+      });
+      card.addEventListener('pointermove', e => {
+        if (!tracking) return;
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (!dragging) {
+          if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) { tracking = false; return; }
+          if (!isHorizontalSwipe(dx, dy)) return;
+          dragging = true;
+          card.classList.add('dragging');
+          try { card.setPointerCapture(e.pointerId); } catch {}
+        }
+        const offset = swipeOffset(dx, width);
+        card.style.transform = `translateX(${offset}px)`;
+        wrap?.style.setProperty('--swipe-progress', String(Math.min(1, offset / Math.max(1, width * 0.4))));
+      });
+      const finish = async e => {
+        if (!tracking) return;
+        tracking = false;
+        if (!dragging) return;
+        dragging = false;
+        const dx = e.clientX - startX;
+        // O clique que nasce do arrasto não pode apertar botão nenhum.
+        card.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); }, { capture: true, once: true });
+        if (!shouldCompleteSwipe(dx, width)) { reset(); return; }
+        card.classList.remove('dragging');
+        card.classList.add('swipe-return');
+        card.style.transform = `translateX(${Math.round(width * 0.65)}px)`;
+        try { await completeWithUndo(a); }
+        catch (err) {
+          reset();
+          const error = root.querySelector('#admin-error'); if (error) error.textContent = err.message;
+        }
+      };
+      card.addEventListener('pointerup', finish);
+      card.addEventListener('pointercancel', () => { tracking = false; if (dragging) { dragging = false; reset(); } });
+    });
     root.querySelector('#admin-date').onchange = e => { day = e.target.value; if (day) refresh(); };
     root.querySelectorAll('[data-week-day]').forEach(el => el.onclick = () => { if (el.dataset.weekDay !== day) { day = el.dataset.weekDay; refresh(); } });
     guarded('#lunch', () => act('lunch', { date: day, unlocked: !data.lunch_unlocked }));
@@ -111,7 +285,8 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       const a = data.appointments.find(a => a.id === el.dataset.id), action = el.dataset.admin;
       if (['cancel', 'refuse', 'no_show'].includes(action)) {
         modal(action === 'no_show' ? 'Registrar falta neste atendimento?' : 'Cancelar este agendamento?', `<p>${h(a.attendee)} · ${h(a.service_name)} · ${h(timeLabel(a.start))}</p><button class="button danger-fill" type="submit">${action === 'no_show' ? 'Registrar falta' : 'Cancelar agendamento'}</button>`, () => act('adminChange', { id: a.id, action }));
-      } else return act('adminChange', { id: a.id, action });
+      } else if (action === 'complete') return completeWithUndo(a);
+      else return act('adminChange', { id: a.id, action });
     });
     guarded('[data-payment]', el => {
       const a = data.appointments.find(a => a.id === el.dataset.payment);
@@ -263,6 +438,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       bindCustomers();
       bindCustomerDelete();
     });
+    if (preserved?.search && searchInput) searchInput.dispatchEvent(new Event('input', { bubbles: true }));
     guarded('[data-service-edit]', el => {
       const s = services.find(s => s.id === Number(el.dataset.serviceEdit));
       modal('Editar serviço', `<div class="form-stack"><p>${h(s.name)}</p><label>Preço em reais<input name="price" type="number" step="0.01" min="0" max="100000" value="${s.price_cents / 100}" required></label><label>Tempo reservado (minutos)<input name="reserved" type="number" min="5" max="480" value="${s.reserved_minutes}" required></label><label>Duração estimada (minutos)<input name="expected" type="number" min="5" max="480" value="${s.expected_minutes}" required></label><button class="button" type="submit">Salvar serviço</button></div>`, async values => { await api('service', { id: s.id, price_cents: cents(values.get('price')), reserved_minutes: Number(values.get('reserved')), expected_minutes: Number(values.get('expected')) }); await refreshServices(); services = (await api('services')).services; await refresh(); toast('Serviço atualizado.'); });
@@ -274,9 +450,28 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       toast('Backup exportado. Guarde o arquivo em local protegido.');
     });
   } catch (e) {
+    if (silent) return; // rede falhou no ciclo silencioso: mantém a tela e tenta no próximo
     if (location.hash !== '#painel') return;
     root.innerHTML = `<div class="admin-heading"><div><p class="eyebrow">PAINEL DO BARBEIRO</p></div>${topActions}</div><div class="error-box" role="alert">${h(e.message)}</div><button class="button" id="admin-retry">Tentar novamente</button>`;
     bindTopActions();
     root.querySelector('#admin-retry').onclick = refresh;
   }
+}
+
+// Atualização silenciosa (item 8): a cada 30s e ao voltar para a aba/app,
+// sem recarregar a página. Modal aberto adia; fora do painel para.
+function startPanelLive() {
+  if (liveTimer) return;
+  const tick = () => {
+    if (shouldDeferPanelRefresh({ hash: location.hash, dialogOpen: document.querySelector('#dialog')?.open || document.querySelector('.swipe-card.dragging'), hidden: document.hidden })) {
+      if (location.hash !== '#painel') applyPanelTheme();
+      return;
+    }
+    if (liveBusy || !liveContext) return;
+    liveBusy = true;
+    renderAdmin(liveContext.root, liveContext, { silent: true }).catch(() => {}).finally(() => { liveBusy = false; });
+  };
+  liveTimer = setInterval(tick, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  window.addEventListener('focus', tick);
 }
