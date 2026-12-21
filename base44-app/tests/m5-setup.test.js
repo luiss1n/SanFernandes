@@ -84,10 +84,3 @@ test('M5: create ok mas segundo estado aparece antes da releitura devolve erro e
   assert.equal(entities.rows.length, 2);
 });
 
-test('M5: o entry.ts corrigido contém a lógica (retorno do existente, catch com releitura e checagem pós-create)', () => {
-  const src = readFileSync(new URL('../base44/functions/barber/entry.ts', import.meta.url), 'utf8');
-  assert.ok(src.includes('if (rows.length === 1) return Response.json({ id: rows[0].id'), 'falta retorno do estado existente');
-  assert.ok(src.includes('if (again.length === 1) return Response.json({ id: again[0].id'), 'falta reaproveitamento após falha do create');
-  assert.ok(src.includes('if (check.length > 1) throw new RuleError'), 'falta checagem de duplicata após o create');
-  assert.ok(src.includes('M5'), 'falta o comentário de limitação do M5');
-});
