@@ -22,7 +22,7 @@ test('S6: backup válido restaura agenda, pagamento e cliente num estado vazio',
   const target = seed();
   const r = call(target, admin, 'restore', { backup });
   assert.equal(r.result.message, 'Backup restaurado.');
-  assert.deepEqual(r.result.counts, { customers: 1, appointments: 1, payments: 1 });
+  assert.deepEqual(r.result.counts, { customers: 1, appointments: 1, payments: 1, expenses: 0 });
   assert.equal(target.appointments.length, 1);
   assert.equal(target.appointments[0].id, appointment.id);
   assert.equal(target.appointments[0].service_name, 'Corte de cabelo');
