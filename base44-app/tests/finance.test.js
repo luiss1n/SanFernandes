@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seed, dispatch } from '../supabase/functions/barber/shared/domain.js';
-import { flowBars, categoryBars, categoryLabel, comparisonView } from '../src/finance.js';
+import { flowBars, categoryBars, categoryLabel, comparisonView, dueAlertText, EXPENSE_CATEGORY_BUTTONS } from '../src/finance.js';
 import { readFileSync } from 'node:fs';
 
 const admin = { id: 'barber', role: 'admin' };
@@ -70,7 +70,7 @@ test('recorrente mensal: projeta ocorrência do mês e futuras, sem duplicar', (
   save(s, { amount_cents: 70000, category: 'rent', date: '2026-10-05', note: 'aluguel', recurring: true });
   const f = finance(s);
   assert.equal(f.expense_cents, 70000); // só a ocorrência de dezembro no realizado
-  assert.deepEqual(f.upcoming.map(u => u.date), ['2027-01-05', '2027-02-05']);
+  assert.deepEqual(f.upcoming.map(u => u.date), ['2026-12-05', '2027-01-05', '2027-02-05']); // dez vencida não paga + futuras
   // Mês passado também enxerga a ocorrência dele.
   assert.equal(finance(s, '2026-11-15').expense_cents, 70000);
   // Dia 31 em mês curto cai no último dia.
@@ -192,4 +192,140 @@ test('cores: saídas em azul, vermelho só na baixa', () => {
   assert.match(css, /\.finance-down\{color:#b3261e\}/);
   assert.match(css, /\.finance-compare\.down\{color:#b3261e\}/);
   assert.doesNotMatch(css, /finance-negative/);
+});
+
+test('categorias do Lucas: botões certos, pessoal é gasto, legado não quebra', () => {
+  assert.deepEqual(EXPENSE_CATEGORY_BUTTONS.map(categoryLabel),
+    ['Luz', 'Água', 'Internet', 'Navalhas', 'Produto', 'Aluguel', 'Pessoal', 'Outro']);
+  const s = seed();
+  save(s, { amount_cents: 15000, category: 'personal', date: '2026-12-20', note: 'conta pessoal', recurring: false });
+  save(s, { amount_cents: 4000, category: 'blades', date: '2026-12-28', note: '', recurring: false });
+  save(s, { amount_cents: 9000, category: 'energy', date: '2026-12-15', note: 'legado', recurring: false });
+  const f = finance(s);
+  assert.equal(f.expense_cents, 28000);
+  assert.equal(f.by_category.find(c => c.category === 'personal').cents, 15000);
+  assert.equal(categoryLabel('energy'), 'Energia');
+  // Gasto rápido de hoje não vira conta a pagar amanhã.
+  assert.deepEqual(f.due_alerts, []);
+});
+
+test('aviso de vencimento: 5 dias antes, vencida aparece, marcar paga some sem duplicar', () => {
+  const s = seed(); // hoje 28/12/2026
+  const luz = save(s, { amount_cents: 18000, category: 'light', date: '2027-01-10', note: '', recurring: true }).result.expense;
+  save(s, { amount_cents: 70000, category: 'rent', date: '2026-12-10', note: '', recurring: true });
+  let f = finance(s);
+  // Luz vence em 13 dias: fora da janela. Aluguel venceu dia 10: aviso.
+  assert.deepEqual(f.due_alerts.map(a => [a.category, a.date, a.overdue]), [['rent', '2026-12-10', true]]);
+  assert.equal(f.due_alerts_cents, 70000);
+  assert.equal(f.expense_cents, 70000); // vencida já conta no saiu do mês
+  assert.match(dueAlertText(f.due_alerts[0]), /Aluguel venceu dia 10/);
+  // Marcar paga: some do aviso e do a sair, fluxo continua contando 1 vez.
+  dispatch(s, admin, 'adminExpensePay', { id: f.due_alerts[0].expense_id, date: '2026-12-10' }, now);
+  dispatch(s, admin, 'adminExpensePay', { id: f.due_alerts[0].expense_id, date: '2026-12-10' }, now); // idempotente
+  f = finance(s);
+  assert.deepEqual(f.due_alerts, []);
+  assert.equal(f.expense_cents, 70000);
+  assert.ok(!f.upcoming.some(u => u.date === '2026-12-10'));
+  // Perto do vencimento entra na janela de 5 dias.
+  const jan = dispatch(s, admin, 'adminAgenda', { date: '2027-01-06' }, new Date('2027-01-06T15:00:00Z')).result.finance;
+  const luzAlert = jan.due_alerts.find(a => a.expense_id === luz.id);
+  assert.equal(luzAlert.days_until, 4);
+  assert.match(dueAlertText(luzAlert), /Luz vencendo dia 10 \(daqui a 4 dias\)/);
+  // Só barbeiro marca paga; vencimento inventado é recusado.
+  assert.throws(() => dispatch(s, client, 'adminExpensePay', { id: luz.id, date: '2027-01-10' }, now), /exclusivo do barbeiro/);
+  assert.throws(() => dispatch(s, admin, 'adminExpensePay', { id: luz.id, date: '2027-01-11' }, now), /Vencimento não encontrado/);
+});
+
+test('pagou adiantado: entra no saiu do dia do pagamento, não repete no vencimento', () => {
+  const s = seed(); // hoje 28/12/2026
+  const agua = save(s, { amount_cents: 9000, category: 'water', date: '2027-01-10', note: '', recurring: true }).result.expense;
+  assert.equal(finance(s).expense_cents, 0);
+  dispatch(s, admin, 'adminExpensePay', { id: agua.id, date: '2027-01-10' }, now);
+  const dec = finance(s);
+  assert.equal(dec.expense_cents, 9000);
+  assert.equal(dec.daily_flow[27].expense_cents, 9000);
+  const jan = dispatch(s, admin, 'adminAgenda', { date: '2027-01-15' }, new Date('2027-01-15T15:00:00Z')).result.finance;
+  assert.equal(jan.expense_cents, 0); // não duplica em janeiro
+  // Backup leva o pagamento e restaura igual.
+  const backup = dispatch(s, admin, 'backup', {}, now).result;
+  const restored = seed();
+  dispatch(restored, admin, 'restore', { backup }, now);
+  assert.equal(finance(restored).expense_cents, 9000);
+});
+
+test('lançamento rápido na tela: categoria em botão, valor em destaque, hoje por padrão', () => {
+  const adminJs = readFileSync(new URL('../src/admin.js', import.meta.url), 'utf8');
+  assert.match(adminJs, /data-expense-category/);
+  assert.match(adminJs, /expense-chips/);
+  assert.match(adminJs, /inputmode="decimal"/);
+  assert.match(adminJs, /expense\?\.date \|\| today/);
+  assert.match(adminJs, /\+ Lançar gasto/);
+  assert.match(adminJs, /Marcar paga/);
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.expense-chip\{[^}]*min-height:52px/);
+  assert.match(css, /\.finance-alerts\{/);
+});
+
+test('grill 2: época do mês — dia 1 a 10 contas na frente, depois cortes', async () => {
+  const { panelSeason } = await import('../src/finance.js');
+  assert.equal(panelSeason('2026-12-01').billsFirst, true);
+  assert.equal(panelSeason('2026-12-10').billsFirst, true);
+  assert.equal(panelSeason('2026-12-11').billsFirst, false);
+  assert.equal(panelSeason('2026-12-28').billsFirst, false);
+  const admin = readFileSync(new URL('../src/admin.js', import.meta.url), 'utf8');
+  assert.match(admin, /panelSeason\(today\)\.billsFirst \? financeSection/);
+});
+
+test('grill 2: entrada manual lançar, editar, excluir; entra no fluxo e no resumo', () => {
+  const s = seed();
+  const { income } = dispatch(s, admin, 'adminIncomeSave', { amount_cents: 4000, method: 'cash', date: '2026-12-20', note: 'corte avulso' }, now).result;
+  assert.equal(finance(s).income_cents, 4000);
+  assert.equal(finance(s).balance_cents, 4000);
+  assert.equal(finance(s).incomes.length, 1);
+  assert.equal(dispatch(s, admin, 'adminAgenda', { date: '2026-12-28' }, now).result.month.received_cents, 4000);
+  dispatch(s, admin, 'adminIncomeSave', { id: income.id, amount_cents: 4500, method: 'pix', date: '2026-12-21', note: 'corrigido' }, now);
+  assert.equal(finance(s).income_cents, 4500);
+  assert.throws(() => dispatch(s, client, 'adminIncomeSave', { amount_cents: 100, method: 'pix', date: '2026-12-21', note: '' }, now), /exclusivo do barbeiro/);
+  dispatch(s, admin, 'adminIncomeDelete', { id: income.id }, now);
+  assert.equal(finance(s).income_cents, 0);
+  // Backup leva a entrada; backup antigo sem incomes restaura.
+  dispatch(s, admin, 'adminIncomeSave', { amount_cents: 1000, method: 'pix', date: '2026-12-22', note: '' }, now);
+  const backup = dispatch(s, admin, 'backup', {}, now).result;
+  const restored = seed();
+  assert.equal(dispatch(restored, admin, 'restore', { backup }, now).result.counts.incomes, 1);
+  const old = structuredClone(backup); delete old.payload.incomes;
+  const restoredOld = seed();
+  dispatch(restoredOld, admin, 'restore', { backup: old }, now);
+  assert.deepEqual(restoredOld.incomes, []);
+});
+
+test('grill 2: corrigir e excluir pagamento de atendimento sem total negativo', () => {
+  const s = seed();
+  s.appointments.push({ id: 'a1', customer_id: null, created_by: 'barber', phone: '+5535999990000', attendee: 'João', service_id: 1, service_name: 'Corte de cabelo', start: '2026-12-05T12:00:00Z', end: '2026-12-05T13:00:00Z', expected_minutes: 60, delay_minutes: 0, price_cents: 3000, status: 'completed', origin: 'manual', revision: 0, request_key: 'k1', scheduled_at: '2026-12-05T12:00:00Z' });
+  s.payments.push({ id: 'p1', appointment_id: 'a1', amount: 3000, method: 'pix', reason: '', request_key: 'pk1', received_at: '2026-12-05T13:00:00Z' });
+  assert.equal(finance(s).payments[0].attendee, 'João');
+  dispatch(s, admin, 'adminPaymentUpdate', { id: 'p1', amount: 3500, method: 'cash', date: '2026-12-06', reason: '' }, now);
+  assert.equal(finance(s).income_cents, 3500);
+  assert.equal(finance(s).daily_flow[5].income_cents, 3500);
+  assert.throws(() => dispatch(s, admin, 'adminPaymentUpdate', { id: 'p1', amount: -100, method: 'cash', date: '2026-12-06', reason: 'x' }, now), /negativo/);
+  assert.throws(() => dispatch(s, client, 'adminPaymentDelete', { id: 'p1' }, now), /exclusivo do barbeiro/);
+  dispatch(s, admin, 'adminPaymentDelete', { id: 'p1' }, now);
+  assert.equal(finance(s).income_cents, 0);
+});
+
+test('grill 2: PDF do mês sem biblioteca, com números e gráficos', async () => {
+  const { financePdfBytes } = await import('../src/finance-pdf.js');
+  const s = seed();
+  dispatch(s, admin, 'adminIncomeSave', { amount_cents: 123456, method: 'pix', date: '2026-12-20', note: '' }, now);
+  save(s, { amount_cents: 8000, category: 'blades', date: '2026-12-10', note: 'navalhas', recurring: false });
+  save(s, { amount_cents: 18500, category: 'light', date: '2027-01-10', note: '', recurring: true });
+  const bytes = financePdfBytes(finance(s), 'dezembro de 2026');
+  const text = Buffer.from(bytes).toString('latin1');
+  assert.ok(text.startsWith('%PDF-1.4'));
+  assert.match(text, /Gestão do mês/);
+  assert.match(text, /1\.234,56/);
+  assert.match(text, /Navalhas/);
+  assert.match(text, /Próximas saídas/);
+  assert.match(text, /%%EOF$/);
+  assert.equal(financePdfBytes(null, 'x'), null);
 });

@@ -1,12 +1,20 @@
 // Gestão (Fase 1): helpers puros da seção de fluxo de caixa do painel.
 // Sem biblioteca de gráfico: barras calculadas aqui, desenhadas com CSS.
 export const EXPENSE_CATEGORY_LABELS = {
+  light: 'Luz',
+  water: 'Água',
+  internet: 'Internet',
+  blades: 'Navalhas',
   product: 'Produto',
   rent: 'Aluguel',
+  personal: 'Pessoal',
+  other: 'Outro',
+  // Legado: gasto antigo continua com nome certo, sem virar botão novo.
   energy: 'Energia',
   supplier: 'Fornecedor',
-  other: 'Outro',
 };
+// Botões do lançamento rápido, na ordem que o Lucas fala.
+export const EXPENSE_CATEGORY_BUTTONS = ['light', 'water', 'internet', 'blades', 'product', 'rent', 'personal', 'other'];
 export const categoryLabel = category => EXPENSE_CATEGORY_LABELS[category] || 'Outro';
 
 // Barras do fluxo diário: cada dia vira uma coluna com entrada (verde) e
@@ -61,4 +69,23 @@ export function comparisonView(comparison) {
     difference_cents: Number(comparison.difference_cents) || 0,
     through_day: Number(comparison.through_day) || null,
   };
+}
+
+// Texto do aviso de vencimento: "Luz vencendo dia 10", vencida ou hoje.
+export function dueAlertText(alert) {
+  if (!alert) return '';
+  const label = categoryLabel(alert.category);
+  const day = Number(String(alert.date || '').slice(8)) || '';
+  if (alert.overdue || alert.days_until < 0) return `${label} venceu dia ${day} e ainda não foi marcada paga`;
+  if (alert.days_until === 0) return `${label} vence hoje, dia ${day}`;
+  if (alert.days_until === 1) return `${label} vencendo amanhã, dia ${day}`;
+  return `${label} vencendo dia ${day} (daqui a ${alert.days_until} dias)`;
+}
+
+// Época do mês (grill 2): do dia 1 ao dia 10 as contas vêm pra frente
+// do painel; depois os cortes do dia voltam a mandar e conta só aparece
+// no aviso quando perto do vencimento.
+export function panelSeason(today) {
+  const day = Number(String(today || '').slice(8)) || 0;
+  return { billsFirst: day >= 1 && day <= 10, day };
 }

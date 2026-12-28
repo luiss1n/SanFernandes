@@ -41,7 +41,7 @@ export function seed() {
       [3, 'Somente barba', 2500, 30, 30], [4, 'Somente pezinho', 1000, 15, 15],
       [5, 'Corte social', 2000, 30, 30], [6, 'Luzes', null, null, null], [7, 'Platinado', null, null, null],
     ].map(([id, name, price_cents, reserved_minutes, expected_minutes]) => ({ id, name, price_cents, reserved_minutes, expected_minutes, consultation: reserved_minutes === null, active: true })),
-    customers: [], appointments: [], payments: [], expenses: [], requests: [], blocks: [], lunch: [], audit: [], notices: [],
+    customers: [], appointments: [], payments: [], expenses: [], incomes: [], requests: [], blocks: [], lunch: [], audit: [], notices: [],
   };
 }
 function checkSlot(s, start, minutes, now, manual = false, exclude, allowPast = false) {
@@ -87,11 +87,14 @@ function monthSummary(s, day) {
   const inMonth = (value, ref) => dayOf(value).slice(0, 7) === ref;
   const received = ref => s.payments.filter(p => inMonth(p.received_at, ref));
   const monthPayments = received(month);
-  const received_cents = monthPayments.reduce((sum, p) => sum + p.amount, 0);
+  const incomes = Array.isArray(s.incomes) ? s.incomes : [];
+  const received_cents = monthPayments.reduce((sum, p) => sum + p.amount, 0)
+    + incomes.filter(i => i.date.slice(0, 7) === month).reduce((sum, i) => sum + i.amount_cents, 0);
   const completed = s.appointments.filter(a => a.status === 'completed' && inMonth(a.start, month));
   const completed_count = completed.length;
   const by_method = { pix: 0, cash: 0, card: 0 };
   for (const p of monthPayments) if (p.method in by_method) by_method[p.method] += p.amount;
+  for (const i of incomes) if (i.date.slice(0, 7) === month && i.method in by_method) by_method[i.method] += i.amount_cents;
   // Ranking por nome gravado no atendimento (service_name): renomear o
   // serviço no catálogo não reescreve o histórico do mês.
   const serviceCounts = new Map();
@@ -109,7 +112,7 @@ function monthSummary(s, day) {
     month,
     previous_month: previous,
     received_cents,
-    previous_received_cents: received(previous).reduce((sum, p) => sum + p.amount, 0),
+    previous_received_cents: received(previous).reduce((sum, p) => sum + p.amount, 0) + incomes.filter(i => i.date.slice(0, 7) === previous).reduce((sum, i) => sum + i.amount_cents, 0),
     completed_count,
     average_ticket_cents: completed_count ? Math.round(received_cents / completed_count) : null,
     by_method,
@@ -135,10 +138,10 @@ function weekSummary(s, now) {
     return { date, appointments_count: list.length, expected_cents: list.reduce((sum, a) => sum + a.price_cents, 0) };
   });
 }
-// Clientes sumidos: sem atendimento concluído há mais de 30 dias. O vínculo
+// Clientes sumidos: sem atendimento concluído há 30 dias ou mais. O vínculo
 // é por customer_id ou, em atendimento manual órfão (customer_id null), pelo
 // telefone igual ao do cadastro. Quem nunca concluiu entra se não tem nenhum
-// atendimento não-cancelado ou se o mais recente foi há mais de 30 dias —
+// atendimento não-cancelado ou se o mais recente foi há 30 dias ou mais —
 // atendimento futuro não-cancelado segura o cliente fora da lista. Não há
 // data de cadastro no estado, então nada é inventado: last_completed_at e
 // days_since são null para quem nunca concluiu.
@@ -150,10 +153,10 @@ function awayCustomers(s, now) {
     const lastCompleted = mine.filter(a => a.status === 'completed').sort((a, b) => b.start.localeCompare(a.start))[0] || null;
     const days_since = lastCompleted ? dayDiff(dayOf(lastCompleted.start), today) : null;
     let away;
-    if (lastCompleted) away = days_since > 30;
+    if (lastCompleted) away = days_since >= 30;
     else {
       const recent = mine.filter(a => a.status !== 'cancelled').sort((a, b) => b.start.localeCompare(a.start))[0] || null;
-      away = !recent || dayDiff(dayOf(recent.start), today) > 30;
+      away = !recent || dayDiff(dayOf(recent.start), today) >= 30;
     }
     if (away) eligible.push({ id: c.id, name: c.name, phone: c.phone, last_completed_at: lastCompleted?.start || null, days_since });
   }
@@ -168,7 +171,11 @@ function awayCustomers(s, now) {
 // (saída futura), não entra no realizado até o dia chegar. Recorrente
 // mensal é projetada por cálculo, sem materializar linhas: a ocorrência
 // de cada mês cai no mesmo dia do lançamento (ou no último dia do mês).
-export const EXPENSE_CATEGORIES = ['product', 'rent', 'energy', 'supplier', 'other'];
+// Categorias com a cara da barbearia (grill 28/12/2026). 'energy' e
+// 'supplier' ficam aceitas só para gasto antigo/backup não quebrar;
+// a tela oferece as oito primeiras. 'personal' é gasto pessoal tirado
+// do caixa e entra como gasto normalmente.
+export const EXPENSE_CATEGORIES = ['light', 'water', 'internet', 'blades', 'product', 'rent', 'personal', 'other', 'energy', 'supplier'];
 const lastDayOfMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 function expenseOccurrences(expense, fromDay, toDay) {
   if (!expense.recurring) return expense.date >= fromDay && expense.date <= toDay ? [expense.date] : [];
@@ -184,6 +191,38 @@ function expenseOccurrences(expense, fromDay, toDay) {
   }
   return out;
 }
+// Pagamento de ocorrência: conta fixa/futura nasce compromisso e só sai
+// do aviso quando marcada paga. Gasto rápido já lançado (navalhas hoje)
+// não é compromisso: já saiu do caixa. Realizado no fluxo é uma vez só:
+// pagou adiantado, conta no dia do pagamento; pagou atrasado, continua
+// contando no vencimento, sem duplicar nem mudar de mês.
+const paidOccurrences = e => Array.isArray(e.paid_occurrences) ? e.paid_occurrences : [];
+const paidAt = (e, occ) => paidOccurrences(e).find(x => x && x.date === occ)?.paid_at || null;
+function expenseRealized(e, fromDay, toDay) {
+  const dues = new Set(expenseOccurrences(e, fromDay, toDay));
+  for (const x of paidOccurrences(e)) if (x && x.paid_at >= fromDay && x.paid_at <= toDay) dues.add(x.date);
+  const out = [];
+  for (const due of dues) {
+    const paid = paidAt(e, due);
+    const realized = paid && paid < due ? paid : due;
+    if (realized >= fromDay && realized <= toDay) out.push(realized);
+  }
+  return out;
+}
+const isCommitment = e => e.recurring || e.commitment === true;
+function expenseCommitments(e, today) {
+  if (!isCommitment(e)) return [];
+  const out = [];
+  // Vencida não paga: só a ocorrência mais recente, para não empilhar
+  // meses de aviso se ele esquecer de marcar.
+  const past = expenseOccurrences(e, addDays(today, -370), today).filter(occ => !paidAt(e, occ));
+  if (past.length) out.push(past[past.length - 1]);
+  for (const occ of expenseOccurrences(e, addDays(today, 1), addDays(today, 60))) {
+    if (!paidAt(e, occ)) out.push(occ);
+  }
+  return out;
+}
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
 function financeSummary(s, day, now) {
   const today = dayOf(now);
   const month = day.slice(0, 7);
@@ -191,14 +230,16 @@ function financeSummary(s, day, now) {
   const monthStart = `${month}-01`;
   const monthEnd = `${month}-${String(lastDayOfMonth(year, mon)).padStart(2, '0')}`;
   const realizedEnd = monthEnd < today ? monthEnd : today;
+  const incomes = Array.isArray(s.incomes) ? s.incomes : [];
   const income_cents = s.payments.filter(p => { const d = dayOf(p.received_at); return d >= monthStart && d <= realizedEnd; })
-    .reduce((sum, p) => sum + p.amount, 0);
+    .reduce((sum, p) => sum + p.amount, 0)
+    + incomes.filter(i => i.date >= monthStart && i.date <= realizedEnd).reduce((sum, i) => sum + i.amount_cents, 0);
   const expenses = Array.isArray(s.expenses) ? s.expenses : [];
   let expense_cents = 0;
   const byCategory = new Map();
   const expenseByDay = new Map();
   if (realizedEnd >= monthStart) for (const e of expenses) {
-    for (const occ of expenseOccurrences(e, monthStart, realizedEnd)) {
+    for (const occ of expenseRealized(e, monthStart, realizedEnd)) {
       expense_cents += e.amount_cents;
       byCategory.set(e.category, (byCategory.get(e.category) || 0) + e.amount_cents);
       expenseByDay.set(occ, (expenseByDay.get(occ) || 0) + e.amount_cents);
@@ -209,6 +250,7 @@ function financeSummary(s, day, now) {
     const d = dayOf(p.received_at);
     if (d.slice(0, 7) === month) incomeByDay.set(d, (incomeByDay.get(d) || 0) + p.amount);
   }
+  for (const i of incomes) if (i.date.slice(0, 7) === month) incomeByDay.set(i.date, (incomeByDay.get(i.date) || 0) + i.amount_cents);
   const daily_flow = [];
   if (realizedEnd >= monthStart) {
     let balance = 0;
@@ -218,15 +260,16 @@ function financeSummary(s, day, now) {
       daily_flow.push({ date: d, income_cents: income, expense_cents: expense, balance_cents: balance });
     }
   }
-  // Próximas saídas: compromissos dos próximos 60 dias (inclui hoje se
-  // ainda não realizado? não — hoje já conta no realizado; futuro é > hoje).
+  // Compromissos não pagos: vencida mais recente + próximos 60 dias.
+  // Aviso de vencimento: vencendo em até 5 dias ou já vencida.
   const upcoming = [];
   for (const e of expenses) {
-    for (const occ of expenseOccurrences(e, addDays(today, 1), addDays(today, 60))) {
-      upcoming.push({ expense_id: e.id, date: occ, amount_cents: e.amount_cents, category: e.category, note: e.note, recurring: e.recurring });
+    for (const occ of expenseCommitments(e, today)) {
+      upcoming.push({ expense_id: e.id, date: occ, amount_cents: e.amount_cents, category: e.category, note: e.note, recurring: e.recurring, days_until: daysBetween(today, occ), overdue: occ < today });
     }
   }
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || b.amount_cents - a.amount_cents);
+  const due_alerts = upcoming.filter(u => u.days_until <= 5);
   // Comparativo justo com o mês passado: realizado até o mesmo dia do
   // mês nos dois lados (mês em andamento não compara com mês inteiro).
   // Vermelho na tela só quando o sobrou está em baixa nesse recorte.
@@ -239,9 +282,10 @@ function financeSummary(s, day, now) {
     const prevStart = `${previousMonth}-01`;
     const prevEnd = `${previousMonth}-${String(Math.min(throughDay, lastDayOfMonth(prevYear, prevMon))).padStart(2, '0')}`;
     const prevIncome = s.payments.filter(p => { const d = dayOf(p.received_at); return d >= prevStart && d <= prevEnd; })
-      .reduce((sum, p) => sum + p.amount, 0);
+      .reduce((sum, p) => sum + p.amount, 0)
+      + incomes.filter(i => i.date >= prevStart && i.date <= prevEnd).reduce((sum, i) => sum + i.amount_cents, 0);
     let prevExpense = 0;
-    for (const e of expenses) prevExpense += expenseOccurrences(e, prevStart, prevEnd).length * e.amount_cents;
+    for (const e of expenses) prevExpense += expenseRealized(e, prevStart, prevEnd).length * e.amount_cents;
     const currentBalance = income_cents - expense_cents;
     const previousBalance = prevIncome - prevExpense;
     const difference = currentBalance - previousBalance;
@@ -266,11 +310,17 @@ function financeSummary(s, day, now) {
     balance_cents: income_cents - expense_cents,
     comparison,
     upcoming_cents: upcoming.reduce((sum, u) => sum + u.amount_cents, 0),
+    due_alerts,
+    due_alerts_cents: due_alerts.reduce((sum, u) => sum + u.amount_cents, 0),
     by_category: [...byCategory].map(([category, cents]) => ({ category, cents, percent: expense_cents ? Math.round(cents / expense_cents * 100) : 0 }))
       .sort((a, b) => b.cents - a.cents),
     daily_flow,
     upcoming: upcoming.slice(0, 10),
     expenses: [...expenses].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 50),
+    incomes: incomes.filter(i => i.date.slice(0, 7) === month).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 50),
+    payments: s.payments.filter(p => dayOf(p.received_at).slice(0, 7) === month)
+      .sort((a, b) => b.received_at.localeCompare(a.received_at)).slice(0, 50)
+      .map(p => ({ id: p.id, appointment_id: p.appointment_id, amount: p.amount, method: p.method, reason: p.reason, date: dayOf(p.received_at), attendee: s.appointments.find(a => a.id === p.appointment_id)?.attendee || '' })),
   };
 }
 const visible = (s, a, now) => ({ ...a, status: a.status === 'pending' && Date.parse(a.start) <= now.getTime() ? 'confirmed' : a.status, paid_cents: paid(s, a.id), change_pending: s.requests.some(r => r.appointment_id === a.id && r.status === 'pending') });
@@ -393,8 +443,21 @@ function validateBackup(p) {
       if (!EXPENSE_CATEGORIES.includes(e.category)) fail('Backup inválido: categoria de despesa.', 400);
       if (typeof e.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || new Date(`${e.date}T12:00:00Z`).toISOString().slice(0, 10) !== e.date) fail('Backup inválido: data de despesa.', 400);
       if (typeof e.note !== 'string' || e.note.length > 200 || typeof e.recurring !== 'boolean') fail('Backup inválido: despesa incompleta.', 400);
+      if (e.commitment !== undefined && typeof e.commitment !== 'boolean') fail('Backup inválido: despesa incompleta.', 400);
+      if (e.paid_occurrences !== undefined && (!Array.isArray(e.paid_occurrences) || e.paid_occurrences.some(x => !isObj(x) || typeof x.date !== 'string' || typeof x.paid_at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x.date) || !/^\d{4}-\d{2}-\d{2}$/.test(x.paid_at)))) fail('Backup inválido: pagamento de despesa.', 400);
     }
     noDuplicates(p.expenses, 'despesa');
+  }
+  if (p.incomes !== undefined) {
+    if (!Array.isArray(p.incomes)) fail('Backup inválido: entradas.', 400);
+    for (const i of p.incomes) {
+      if (!isObj(i)) fail('Backup inválido: entrada inválida.', 400);
+      if (!isId(i.id) || !Number.isSafeInteger(i.amount_cents) || i.amount_cents === 0) fail('Backup inválido: entrada incompleta.', 400);
+      if (!['pix', 'cash', 'card'].includes(i.method)) fail('Backup inválido: entrada incompleta.', 400);
+      if (typeof i.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(i.date) || new Date(`${i.date}T12:00:00Z`).toISOString().slice(0, 10) !== i.date) fail('Backup inválido: data de entrada.', 400);
+      if (typeof i.note !== 'string' || i.note.length > 200) fail('Backup inválido: entrada incompleta.', 400);
+    }
+    noDuplicates(p.incomes, 'entrada');
   }
   for (const n of p.notices) {
     if (!isObj(n)) fail('Backup inválido: aviso inválido.', 400);
@@ -423,6 +486,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   // Estado anterior à Fase 1 não tem despesas: nasce vazio e persiste
   // junto com a próxima escrita, sem migração separada.
   if (!Array.isArray(s.expenses)) { s.expenses = []; normalized = true; }
+  if (!Array.isArray(s.incomes)) { s.incomes = []; normalized = true; }
   for (const a of s.appointments) {
     if (a.status === 'pending' && Date.parse(a.start) <= now.getTime()) { a.status = 'confirmed'; a.revision++; normalized = true; }
   }
@@ -539,9 +603,11 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const day = date(data.date);
     const appointments = s.appointments.filter(a => dayOf(a.start) === day).sort((a, b) => a.start.localeCompare(b.start)).map(a => visible(s, a, now));
     const payments = s.payments.filter(p => dayOf(p.received_at) === day);
+    const dayIncomes = (Array.isArray(s.incomes) ? s.incomes : []).filter(i => i.date === day);
     const day_by_method = { pix: 0, cash: 0, card: 0 };
     for (const p of payments) if (p.method in day_by_method) day_by_method[p.method] += p.amount;
-    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), day_by_method, week: weekSummary(s, now), away_customers: awayCustomers(s, now), month: monthSummary(s, day), finance: financeSummary(s, day, now), customers: s.customers, services: s.services });
+    for (const i of dayIncomes) if (i.method in day_by_method) day_by_method[i.method] += i.amount_cents;
+    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0) + dayIncomes.reduce((sum, i) => sum + i.amount_cents, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), day_by_method, week: weekSummary(s, now), away_customers: awayCustomers(s, now), month: monthSummary(s, day), finance: financeSummary(s, day, now), customers: s.customers, services: s.services });
   }
   if (action === 'adminExpenseSave') {
     const amount_cents = int(data.amount_cents, 1);
@@ -552,16 +618,73 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     if (typeof data.recurring !== 'boolean') fail('Informe se o gasto se repete todo mês.', 400);
     let expense = data.id ? s.expenses.find(e => e.id === data.id) : null;
     if (data.id && !expense) fail('Gasto não encontrado.', 404);
-    if (expense) Object.assign(expense, { amount_cents, category: data.category, date: expenseDate, note, recurring: data.recurring });
-    else { expense = { id: uid(), amount_cents, category: data.category, date: expenseDate, note, recurring: data.recurring }; s.expenses.push(expense); }
+    const commitment = data.recurring || expenseDate > dayOf(now) || expense?.commitment === true;
+    if (expense) Object.assign(expense, { amount_cents, category: data.category, date: expenseDate, note, recurring: data.recurring, commitment });
+    else { expense = { id: uid(), amount_cents, category: data.category, date: expenseDate, note, recurring: data.recurring, commitment, paid_occurrences: [] }; s.expenses.push(expense); }
     event(s, user, action, expense.id, now);
     return changed({ message: expenseDate > dayOf(now) ? 'Gasto futuro registrado como compromisso.' : 'Gasto lançado.', expense });
+  }
+  if (action === 'adminExpensePay') {
+    const expense = s.expenses.find(e => e.id === data.id);
+    if (!expense) fail('Gasto não encontrado.', 404);
+    const occ = date(data.date);
+    if (!expenseOccurrences(expense, occ, occ).includes(occ)) fail('Vencimento não encontrado para este gasto.', 404);
+    if (!Array.isArray(expense.paid_occurrences)) expense.paid_occurrences = [];
+    if (!expense.paid_occurrences.some(x => x.date === occ)) {
+      expense.paid_occurrences.push({ date: occ, paid_at: dayOf(now) });
+      event(s, user, action, expense.id, now);
+    }
+    return changed({ message: 'Conta marcada como paga.', expense });
   }
   if (action === 'adminExpenseDelete') {
     if (!s.expenses.some(e => e.id === data.id)) fail('Gasto não encontrado.', 404);
     s.expenses = s.expenses.filter(e => e.id !== data.id);
     event(s, user, action, data.id, now);
     return changed({ message: 'Gasto excluído.' });
+  }
+  // Entrada manual (grill 2): dinheiro que entrou sem atendimento na
+  // agenda, ou que faltou lançar. Editar/excluir livre, só barbeiro.
+  if (action === 'adminIncomeSave') {
+    const amount_cents = int(data.amount_cents, -10000000);
+    if (!amount_cents || !['pix', 'cash', 'card'].includes(data.method)) fail('Informe valor e forma de pagamento válidos.', 400);
+    const incomeDate = date(data.date);
+    const note = typeof data.note === 'string' ? data.note.trim() : '';
+    if (note.length > 200) fail('Observação muito longa.', 400);
+    let income = data.id ? s.incomes.find(i => i.id === data.id) : null;
+    if (data.id && !income) fail('Entrada não encontrada.', 404);
+    if (income) Object.assign(income, { amount_cents, method: data.method, date: incomeDate, note });
+    else { income = { id: uid(), amount_cents, method: data.method, date: incomeDate, note }; s.incomes.push(income); }
+    event(s, user, action, income.id, now);
+    return changed({ message: 'Entrada lançada.', income });
+  }
+  if (action === 'adminIncomeDelete') {
+    if (!s.incomes.some(i => i.id === data.id)) fail('Entrada não encontrada.', 404);
+    s.incomes = s.incomes.filter(i => i.id !== data.id);
+    event(s, user, action, data.id, now);
+    return changed({ message: 'Entrada excluída.' });
+  }
+  // Correção de pagamento de atendimento já lançado: valor, forma, data
+  // e motivo editáveis; excluir também. O total recebido do atendimento
+  // nunca fica negativo.
+  if (action === 'adminPaymentUpdate') {
+    const pay = s.payments.find(p => p.id === data.id);
+    if (!pay) fail('Pagamento não encontrado.', 404);
+    const amount = int(data.amount, -10000000);
+    const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
+    if (!amount || !['pix', 'cash', 'card'].includes(data.method) || reason.length > 200) fail('Informe valor e forma de pagamento válidos.', 400);
+    const payDate = date(data.date);
+    if (paid(s, pay.appointment_id) - pay.amount + amount < 0) fail('O total recebido do atendimento não pode ficar negativo.');
+    Object.assign(pay, { amount, method: data.method, reason, received_at: `${payDate}T15:00:00.000Z` });
+    event(s, user, action, pay.id, now);
+    return changed({ message: 'Pagamento corrigido.', payment: pay });
+  }
+  if (action === 'adminPaymentDelete') {
+    const pay = s.payments.find(p => p.id === data.id);
+    if (!pay) fail('Pagamento não encontrado.', 404);
+    if (paid(s, pay.appointment_id) - pay.amount < 0) fail('Excluir deixaria o total recebido negativo. Corrija a devolução antes.');
+    s.payments = s.payments.filter(p => p.id !== data.id);
+    event(s, user, action, data.id, now);
+    return changed({ message: 'Pagamento excluído.' });
   }
   if (action === 'decide') {
     const r = s.requests.find(r => r.id === data.id && r.status === 'pending');
@@ -661,11 +784,12 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const payload = backup.payload;
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Backup inválido.', 400);
     validateBackup(payload);
-    const empty = ['customers', 'appointments', 'payments', 'expenses', 'requests', 'blocks', 'lunch', 'audit', 'notices'].every(k => Array.isArray(s[k]) && s[k].length === 0);
+    const empty = ['customers', 'appointments', 'payments', 'expenses', 'incomes', 'requests', 'blocks', 'lunch', 'audit', 'notices'].every(k => Array.isArray(s[k]) && s[k].length === 0);
     if (!empty && data.confirm !== true) fail('A agenda atual não está vazia. Confirme a restauração para substituir os dados.', 409);
     for (const key of ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices']) s[key] = structuredClone(payload[key]);
     s.expenses = structuredClone(payload.expenses || []);
-    return changed({ message: 'Backup restaurado.', counts: { customers: s.customers.length, appointments: s.appointments.length, payments: s.payments.length, expenses: s.expenses.length } });
+    s.incomes = structuredClone(payload.incomes || []);
+    return changed({ message: 'Backup restaurado.', counts: { customers: s.customers.length, appointments: s.appointments.length, payments: s.payments.length, expenses: s.expenses.length, incomes: s.incomes.length } });
   }
   fail('Ação não encontrada.', 404);
 }

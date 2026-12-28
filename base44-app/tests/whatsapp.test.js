@@ -47,20 +47,20 @@ test('sem telefone aproveitável não gera link', () => {
   assert.equal(comebackLink({ name: 'Maria', phone: null, days_since: 40 }), null);
 });
 
-test('retorno de sumido: saudação, sentimos sua falta e convite', () => {
+test('retorno de sumido: mensagem refinada com nome (grill 2)', () => {
   const url = comebackLink({ name: 'Maria Souza', phone: '+5535999990000', days_since: 45 });
   assert.ok(url.startsWith('https://wa.me/5535999990000?text='));
   const text = textOf(url);
-  assert.match(text, /Olá, Maria!/);
-  assert.match(text, /Sentimos sua falta/);
-  assert.match(text, /agendar um horário/);
+  assert.match(text, /Fala, Maria!/);
+  assert.match(text, /Faz tempo que você não corta com a gente/);
+  assert.match(text, /bora agendar pra essa semana/);
   assert.doesNotMatch(text, /45/); // sem expor a contagem de dias
 });
 
 test('quem nunca concluiu recebe convite de primeira visita', () => {
   const text = textOf(comebackLink({ name: 'Pedro', phone: '+5535999990000', days_since: null }));
   assert.match(text, /primeiro horário/);
-  assert.doesNotMatch(text, /Sentimos sua falta/);
+  assert.doesNotMatch(text, /Faz tempo que você não corta/);
 });
 
 const month = {

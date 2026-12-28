@@ -114,7 +114,7 @@ test('week atravessa a virada de mês e de ano', () => {
   assert.deepEqual(week[6], { date: '2027-01-05', appointments_count: 1, expected_cents: 2500 });
 });
 
-test('away_customers: recente e exatamente 30 dias ficam fora, 31 dias entra', () => {
+test('away_customers: recente fica fora, exatamente 30 dias já entra (grill 2)', () => {
   const s = seed();
   const recente = customer(s, 'Recente', '+5511999990001');
   appointment(s, { start: daysAgo(10), customer_id: recente.id, phone: recente.phone });
@@ -124,10 +124,9 @@ test('away_customers: recente e exatamente 30 dias ficam fora, 31 dias entra', (
   appointment(s, { start: daysAgo(90), customer_id: sumido.id, phone: sumido.phone });
   const last = appointment(s, { start: daysAgo(31), customer_id: sumido.id, phone: sumido.phone });
   const away = agenda(s).away_customers;
-  assert.equal(away.total, 1);
-  assert.deepEqual(away.customers, [
-    { id: sumido.id, name: 'Sumido', phone: '+5511999990003', last_completed_at: last.start, days_since: 31 },
-  ]);
+  assert.equal(away.total, 2);
+  assert.deepEqual(away.customers.map(c => [c.name, c.days_since]), [['Sumido', 31], ['Limite', 30]]);
+  assert.equal(away.customers[0].last_completed_at, last.start);
 });
 
 test('away_customers: nunca concluiu entra sem atendimento ou com atendimento antigo; recente/futuro segura fora', () => {

@@ -44,7 +44,7 @@ export function comebackLink(customer) {
   if (!customer) return null;
   const message = customer.days_since === null || customer.days_since === undefined
     ? `${greeting(customer.name)} Aqui é da Barbearia San Fernandes. Vimos que você se cadastrou com a gente, mas ainda não veio conhecer a casa. Que tal agendar seu primeiro horário? É só responder esta mensagem que a gente marca. Te esperamos!`
-    : `${greeting(customer.name)} Aqui é da Barbearia San Fernandes. Sentimos sua falta por aqui — já faz um tempo desde o seu último atendimento. Que tal agendar um horário e dar aquele trato no visual? É só responder esta mensagem que a gente marca. Te esperamos!`;
+    : `Fala${firstName(customer.name) ? `, ${firstName(customer.name)}` : ''}! Aqui é da Barbearia San Fernandes. Faz tempo que você não corta com a gente — bora agendar pra essa semana? É só responder esta mensagem que a gente marca um horário pra você. Te esperamos!`;
   return link(customer.phone, message);
 }
 

@@ -356,3 +356,24 @@ body.panel-dark .finance-bar.in,body.panel-dark .finance-dot.in{background:#7fd6
 body.panel-dark .finance-bar.out,body.panel-dark .finance-dot.out,body.panel-dark .finance-cat-bar{background:#93c5fd}
 @media(max-width:767px){.finance{padding:20px}.finance-cat{grid-template-columns:76px minmax(0,1fr) auto 34px;gap:8px}.finance-flow{height:96px}}
 @media(prefers-reduced-motion:reduce){.finance-cat-bar{transition:none}}
+/* Lançamento rápido + aviso de vencimento (grill 28/12/2026) */
+.finance-launch{min-height:52px;padding:14px 22px;font-size:14px}
+.finance-alerts{border:1px solid #e3c878;background:#fff8e1;border-radius:12px;padding:16px 18px;margin-top:20px}
+.finance-alerts>strong{font-family:Space,sans-serif;font-size:16px}
+.finance-alerts .management-row{border-color:#ead9a0}
+.finance-pay{min-height:44px;padding:10px 16px}
+.expense-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.expense-chip{min-height:52px;border:1px solid var(--line);border-radius:10px;background:var(--white);font-weight:600;font-size:13px;padding:8px 4px}
+.expense-chip.selected{border-color:var(--blue);background:var(--blue-bg);color:var(--blue)}
+.expense-amount input{font-family:Space,sans-serif;font-size:34px;font-weight:600;text-align:center;padding:16px}
+.expense-amount small{color:var(--muted);font-weight:400;text-align:center}
+.expense-more summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-size:12px;font-weight:600;color:var(--muted)}
+.expense-more .form-stack{margin-top:12px}
+.expense-save{min-height:56px;font-size:15px;width:100%}
+body.panel-dark .finance-alerts{background:#3a3319;border-color:#8a7433;color:var(--ink)}
+body.panel-dark .finance-alerts .management-row{border-color:#6b5a26}
+body.panel-dark .expense-chip.selected{color:#93c5fd}
+@media(max-width:767px){.expense-chips{grid-template-columns:repeat(2,minmax(0,1fr))}.expense-chip{min-height:56px;font-size:14px}.finance-launch{width:100%}}
+
+.month-heading-side{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:767px){.month-heading-side{justify-content:flex-start}}
