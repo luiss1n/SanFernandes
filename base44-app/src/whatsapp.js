@@ -31,8 +31,8 @@ export function reminderLink(appointment) {
   const when = Number.isNaN(start.getTime()) ? '' : `, ${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' }).format(start)}, às ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(start)}`;
   const service = appointment.service_name ? `: ${appointment.service_name}` : '';
   const message = appointment.status === 'pending'
-    ? `${greeting(appointment.attendee)} Aqui é da Barbearia San Fernandes. Recebemos seu pedido de horário${service}${when}. Ele ainda está aguardando confirmação — já te avisamos por aqui. Obrigado!`
-    : `${greeting(appointment.attendee)} Passando para lembrar do seu horário na Barbearia San Fernandes${service}${when}. Se precisar remarcar, é só responder por aqui. Até lá!`;
+    ? `${greeting(appointment.attendee)} Aqui é da Diniz Barbearia. Recebemos seu pedido de horário${service}${when}. Ele ainda está aguardando confirmação — já te avisamos por aqui. Obrigado!`
+    : `${greeting(appointment.attendee)} Passando para lembrar do seu horário na Diniz Barbearia${service}${when}. Se precisar remarcar, é só responder por aqui. Até lá!`;
   return link(appointment.phone, message);
 }
 
@@ -43,8 +43,8 @@ export function reminderLink(appointment) {
 export function comebackLink(customer) {
   if (!customer) return null;
   const message = customer.days_since === null || customer.days_since === undefined
-    ? `${greeting(customer.name)} Aqui é da Barbearia San Fernandes. Vimos que você se cadastrou com a gente, mas ainda não veio conhecer a casa. Que tal agendar seu primeiro horário? É só responder esta mensagem que a gente marca. Te esperamos!`
-    : `Fala${firstName(customer.name) ? `, ${firstName(customer.name)}` : ''}! Aqui é da Barbearia San Fernandes. Faz tempo que você não corta com a gente — bora agendar pra essa semana? É só responder esta mensagem que a gente marca um horário pra você. Te esperamos!`;
+    ? `${greeting(customer.name)} Aqui é da Diniz Barbearia. Vimos que você se cadastrou com a gente, mas ainda não veio conhecer a casa. Que tal agendar seu primeiro horário? É só responder esta mensagem que a gente marca. Te esperamos!`
+    : `Fala${firstName(customer.name) ? `, ${firstName(customer.name)}` : ''}! Aqui é da Diniz Barbearia. Faz tempo que você não corta com a gente — bora agendar pra essa semana? É só responder esta mensagem que a gente marca um horário pra você. Te esperamos!`;
   return link(customer.phone, message);
 }
 
@@ -60,7 +60,7 @@ const peakLabel = hour => {
 export function monthShareLink(month, label) {
   if (!month) return null;
   const title = label || month.month || '';
-  const lines = ['Fechamento do mês — Barbearia San Fernandes'];
+  const lines = ['Fechamento do mês — Diniz Barbearia'];
   if (title) lines.push(title.charAt(0).toUpperCase() + title.slice(1));
   lines.push('');
   let received = `Recebido: ${money(month.received_cents)}`;
@@ -97,7 +97,7 @@ export function appointmentShareLink(appointment) {
   const when = Number.isNaN(start.getTime()) ? '' : `, ${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' }).format(start)}, às ${new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }).format(start)}`;
   const service = appointment.service_name ? `: ${appointment.service_name}` : '';
   const message = appointment.status === 'pending'
-    ? `Pedi um horário na Barbearia San Fernandes${service}${when}. Agora é só aguardar a confirmação do barbeiro.`
-    : `Reservei meu horário na Barbearia San Fernandes${service}${when}. Te espero lá!`;
+    ? `Pedi um horário na Diniz Barbearia${service}${when}. Agora é só aguardar a confirmação do barbeiro.`
+    : `Reservei meu horário na Diniz Barbearia${service}${when}. Te espero lá!`;
   return `https://wa.me/?text=${encodeURIComponent(message)}`;
 }

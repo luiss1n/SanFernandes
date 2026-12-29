@@ -13,21 +13,21 @@ function pngSize(buffer) {
 
 test('manifest válido com identidade, cores e ícones gerados no build', async () => {
   const manifest = JSON.parse(await readText('../public/manifest.webmanifest'));
-  assert.equal(manifest.name, 'BARBEARIA SAN FERNANDES');
-  assert.equal(manifest.short_name, 'SAN FERNANDES');
+  assert.equal(manifest.name, 'DINIZ BARBEARIA');
+  assert.equal(manifest.short_name, 'DINIZ');
   assert.equal(manifest.lang, 'pt-BR');
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
-  assert.equal(manifest.theme_color, '#f6f6f4');
-  assert.equal(manifest.background_color, '#f6f6f4');
+  assert.equal(manifest.theme_color, '#faf6ee');
+  assert.equal(manifest.background_color, '#faf6ee');
 
   const byPurpose = purpose => manifest.icons.filter(icon => icon.purpose === purpose);
   assert.ok(byPurpose('any').some(icon => icon.sizes === '192x192'), 'ícone any 192');
   assert.ok(byPurpose('any').some(icon => icon.sizes === '512x512'), 'ícone any 512');
   assert.ok(byPurpose('maskable').some(icon => icon.sizes === '512x512'), 'ícone maskable 512');
 
-  // Os PNGs são gerados no prebuild a partir do selo; não vão para o Git.
+  // Os PNGs são gerados no prebuild a partir da logo oficial.
   const generator = await readText('../scripts/generate-icons.mjs');
   for (const icon of manifest.icons) {
     assert.equal(icon.type, 'image/png');
@@ -39,16 +39,24 @@ test('manifest válido com identidade, cores e ícones gerados no build', async 
   }
 });
 
-test('apple-touch-icon é gerado 180x180 e favicon é o selo', async () => {
+test('ícones nascem da logo oficial recortada, sem aproximação SVG', async () => {
   const generator = await readText('../scripts/generate-icons.mjs');
+  assert.match(generator, /public\/logo-diniz\.png/);
   assert.match(generator, /apple-touch-icon\.png/);
-  assert.match(generator, /180/);
+  assert.match(generator, /favicon\.png/);
+  assert.deepEqual(pngSize(await read('../public/logo-diniz.png')), { width: 1024, height: 1024 });
   try { assert.deepEqual(pngSize(await read('../public/apple-touch-icon.png')), { width: 180, height: 180 }); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const favicon = await readText('../public/favicon.svg');
-  assert.match(favicon, /#181819/);
-  assert.match(favicon, /#f6f6f4/);
-  assert.doesNotMatch(favicon, />SF</);
+  try { assert.deepEqual(pngSize(await read('../public/favicon.png')), { width: 64, height: 64 }); }
+  catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const html = await readText('../index.html');
+  assert.match(html, /<link rel="icon" type="image\/png" sizes="64x64" href="\/favicon\.png">/);
+  assert.match(html, /class="brand-logo" src="\/logo-diniz\.png"/);
+  assert.doesNotMatch(html, /brand-text|favicon\.svg/, 'logo já traz nome e tagline, sem duplicar');
+  const app = await readText('../src/app.js');
+  assert.match(app, /class="footer-logo" src="\/logo-diniz\.png"/);
+  assert.match(app, /class="beta-logo" src="\/logo-diniz\.png"/);
+  assert.doesNotMatch(app, /brand-seal|footer-name/, 'sem selo aproximado nem nome repetido');
 });
 
 test('index.html liga manifest, ícone Apple e metas de app', async () => {
@@ -58,7 +66,7 @@ test('index.html liga manifest, ícone Apple e metas de app', async () => {
   assert.match(html, /<meta name="mobile-web-app-capable" content="yes">/);
   assert.match(html, /<meta name="apple-mobile-web-app-capable" content="yes">/);
   assert.match(html, /<meta name="apple-mobile-web-app-status-bar-style" content="default">/);
-  assert.match(html, /<meta name="apple-mobile-web-app-title" content="SAN FERNANDES">/);
+  assert.match(html, /<meta name="apple-mobile-web-app-title" content="DINIZ BARBEARIA">/);
 });
 
 test('service worker nunca cacheia API, auth ou navegação', async () => {

@@ -13,7 +13,7 @@ verify_jwt = false
 # `supabase secrets set`). Nunca neste arquivo nem no Git:
 #
 #   ACCESS_MODE=owner_only        na prévia; `public` só no corte
-#   SITE_ORIGIN=https://san-fernandes.onrender.com
+#   SITE_ORIGIN=https://diniz-barbearia.onrender.com
 #   OWNER_USER_ID=<uuid do dono>  após o primeiro login na prévia
 #   BARBER_STATE_ID=main          opcional, é o padrão
 #

@@ -1,8 +1,9 @@
-# SAN FERNANDES — branch de migração (Render + Supabase)
+# DINIZ BARBEARIA — branch cliente/diniz-barbearia (Render + Supabase)
 
-Mesma interface, regras e login Google da versão atual, fora do Base44
-(sem o selo). Produção continua no Base44 até o corte; esta branch é o
-ambiente de prévia em https://san-fernandes.onrender.com/.
+Versão da Diniz Barbearia (Lambari/MG): dois profissionais (Diniz e
+Alemão), catálogo e horários reais, gestão e comissão. Prévia em
+https://diniz-barbearia.onrender.com/. Banco, login Google e site
+próprios, separados de qualquer outro cliente.
 
 ## Estrutura
 
@@ -35,7 +36,7 @@ npm run qa                   # QA isolado, dados fictícios, sem Supabase
 3. Segredos da função, só no painel (Edge Functions → Secrets) ou via
    `supabase secrets set`, nunca no Git:
    - `ACCESS_MODE=owner_only` na prévia (`public` só no corte)
-   - `SITE_ORIGIN=https://san-fernandes.onrender.com`
+   - `SITE_ORIGIN=https://diniz-barbearia.onrender.com`
    - `OWNER_USER_ID` com o UUID do dono, após o primeiro login dele
      na prévia (Authentication → Users no painel)
    - `BARBER_STATE_ID` é opcional; o padrão é `main`
@@ -46,7 +47,7 @@ Static Site a partir desta branch, root `base44-app`, build
 `npm install && npm run build`, publish `dist`. Variáveis públicas de
 build (sem segredo):
 
-- `VITE_SUPABASE_URL=https://gyagkzscpaiwbsbltaqt.supabase.co`
+- `VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co`
 - `VITE_SUPABASE_ANON_KEY` com a chave anon do projeto
 
 O Render não guarda segredo nenhum; a service role nunca sai do

@@ -18,7 +18,7 @@ export function financePdfBytes(finance, label) {
   const rect = (x, y, w, h, color) => { if (w > 0 && h > 0) ops.push(`${color} rg ${x} ${y} ${w.toFixed(1)} ${h.toFixed(1)} re f`); };
   const GREEN = '0.12 0.48 0.24', BLUE = '0.11 0.31 0.85', GRAY = '0.38 0.38 0.4', LINE = '0.87 0.87 0.86';
 
-  text(48, 792, 20, 'Barbearia San Fernandes', true);
+  text(48, 792, 20, 'Diniz Barbearia', true);
   text(48, 770, 13, `Gestão do mês - ${label || finance.month}`, false, GRAY);
   rect(48, 758, 499, 1, LINE);
 
@@ -73,7 +73,7 @@ export function financePdfBytes(finance, label) {
     y -= 20;
     if (y < 64) break;
   }
-  text(48, 40, 9, 'Gerado pelo painel da Barbearia San Fernandes.', false, GRAY);
+  text(48, 40, 9, 'Gerado pelo painel da Diniz Barbearia.', false, GRAY);
 
   const stream = ops.join('\n');
   const objects = [

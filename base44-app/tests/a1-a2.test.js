@@ -9,24 +9,25 @@ const admin = { id: 'barber', role: 'admin' };
 function call(s, user, action, data = {}, at = now) { return dispatch(s, user, action, data, new Date(at)); }
 function profile(s, user = alice, phone = '11999990000') { call(s, user, 'profile', { name: user.full_name, phone, price_notices: true }); }
 
-// A1: manual longo 9h-13h30 (Luzes, consulta, 270 min) deve bloquear 13h
-test('A1: atendimento manual longo bloqueia 13h', () => {
+// A1: selagem 9h-11h (120 min) bloqueia início dentro do bloco
+test('A1: atendimento manual longo bloqueia horário dentro do bloco', () => {
   const s = seed(); profile(s);
   const manual = call(s, admin, 'adminReserve', {
-    service_id: 6, start: '2026-12-09T09:00:00-03:00', duration: 270, price_cents: 10000,
-    phone: '11999990000', attendee: 'Alice', request_key: 'manual-luzes-1',
+    service_id: 8, start: '2026-12-09T09:00:00-03:00',
+    phone: '11999990000', attendee: 'Alice', request_key: 'manual-selagem-1',
   });
-  assert.equal(manual.result.appointment.end, '2026-12-09T16:30:00.000Z');
+  assert.equal(manual.result.appointment.end, '2026-12-09T14:00:00.000Z');
   assert.throws(
-    () => call(s, alice, 'reserve', { service_id: 1, start: '2026-12-09T13:00:00-03:00', request_key: 'client-13h-1' }),
+    () => call(s, alice, 'reserve', { service_id: 1, start: '2026-12-09T10:30:00-03:00', request_key: 'client-1030-1' }),
     /ocupado/
   );
 });
 
-// A1 (controle): corte+barba 9h (60 reservado / 70 estimado) permite 10h com aviso
-test('A1 controle: corte+barba 9h permite 10h com aviso de atraso', () => {
+// A1 (controle): estimativa maior que a reserva gera aviso no próximo início
+test('A1 controle: estimativa maior que a reserva avisa atraso', () => {
   const s = seed(); profile(s);
-  call(s, alice, 'reserve', { service_id: 2, start: '2026-12-09T09:00:00-03:00', request_key: 'cb-9h-key' });
+  Object.assign(s.services[2], { reserved_minutes: 60, expected_minutes: 70 });
+  call(s, alice, 'reserve', { service_id: 3, start: '2026-12-09T09:00:00-03:00', request_key: 'cb-9h-key' });
   const slots = call(s, null, 'availability', { date: '2026-12-09', service_id: 1 }).result.slots;
   const ten = slots.find(x => x.time === '10:00');
   assert(ten, 'slot 10:00 deve existir');

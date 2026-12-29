@@ -13,30 +13,30 @@ function editService(s, id, price_cents, reserved_minutes, expected_minutes) {
 
 test('X2: estimativa menor que a reserva é recusada e o serviço não muda', () => {
   const s = seed();
-  assert.throws(() => editService(s, 2, 5500, 60, 30), /menor que o tempo reservado/);
-  const service = s.services.find(x => x.id === 2);
-  assert.equal(service.reserved_minutes, 60);
-  assert.equal(service.expected_minutes, 70);
-  assert.equal(service.price_cents, 5500);
+  assert.throws(() => editService(s, 3, 6000, 80, 30), /menor que o tempo reservado/);
+  const service = s.services.find(x => x.id === 3);
+  assert.equal(service.reserved_minutes, 80);
+  assert.equal(service.expected_minutes, 80);
+  assert.equal(service.price_cents, 6000);
 });
 
 test('X2: estimativa igual à reserva é aceita', () => {
   const s = seed();
-  editService(s, 2, 5500, 60, 60);
-  const service = s.services.find(x => x.id === 2);
+  editService(s, 3, 6000, 60, 60);
+  const service = s.services.find(x => x.id === 3);
   assert.equal(service.reserved_minutes, 60);
   assert.equal(service.expected_minutes, 60);
 });
 
-test('X2: corte+barba original (60 reservado / 70 estimado) continua aceito', () => {
+test('X2: estimativa maior que a reserva continua aceita', () => {
   const s = seed();
-  editService(s, 2, 5500, 60, 70);
-  const service = s.services.find(x => x.id === 2);
+  editService(s, 3, 6000, 60, 70);
+  const service = s.services.find(x => x.id === 3);
   assert.equal(service.reserved_minutes, 60);
   assert.equal(service.expected_minutes, 70);
 });
 
-test('X2: serviço de consulta continua fora desta ação (404)', () => {
+test('X2: serviço inexistente continua fora desta ação (404)', () => {
   const s = seed();
-  assert.throws(() => editService(s, 6, 0, 60, 60), /Serviço não encontrado/);
+  assert.throws(() => editService(s, 99, 0, 60, 60), /Serviço não encontrado/);
 });

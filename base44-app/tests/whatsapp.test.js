@@ -18,7 +18,7 @@ test('lembrete: wa.me só com dígitos, primeiro nome, serviço, dia e hora', ()
   assert.doesNotMatch(text, /Silva/);
   assert.match(text, /Corte de cabelo/);
   assert.match(text, /terça-feira, 15 de dezembro, às 15:30/);
-  assert.match(text, /Barbearia San Fernandes/);
+  assert.match(text, /Diniz Barbearia/);
 });
 
 test('lembrete: acentos e espaços vão codificados na URL', () => {
@@ -76,7 +76,7 @@ test('fechamento do mês: share sem número, com valores formatados', () => {
   assert.ok(url.startsWith('https://wa.me/?text='));
   assert.ok(url.includes('%0A')); // quebras de linha codificadas
   const text = textOf(url);
-  assert.match(text, /Fechamento do mês — Barbearia San Fernandes/);
+  assert.match(text, /Fechamento do mês — Diniz Barbearia/);
   assert.match(text, /Dezembro de 2026/);
   assert.match(text, /Recebido: R\$ 1\.234,56 \(\+R\$ 234,56, \+23% vs\. mês anterior\)/);
   assert.match(text, /Atendimentos concluídos: 40/);

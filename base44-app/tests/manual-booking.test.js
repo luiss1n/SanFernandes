@@ -39,22 +39,27 @@ test('valor e duração só aparecem para serviço sob consulta', () => {
 });
 
 test('botão final mostra o preço da tabela ou o valor combinado', () => {
-  const [corte, corteBarba, barba, pezinho, social, luzes] = seed().services;
-  assert.equal(manualSubmitLabel(corte), 'Agendar · R$\u00a030,00');
-  assert.equal(manualSubmitLabel(corteBarba), 'Agendar · R$\u00a055,00');
-  assert.equal(manualSubmitLabel(barba), 'Agendar · R$\u00a025,00');
-  assert.equal(manualSubmitLabel(pezinho), 'Agendar · R$\u00a010,00');
-  assert.equal(manualSubmitLabel(social), 'Agendar · R$\u00a020,00');
-  assert.equal(manualSubmitLabel(luzes), 'Agendar');
-  assert.equal(manualSubmitLabel(luzes, 18000), 'Agendar · R$\u00a0180,00');
+  const [cabelo, barba, corteBarba, infantil, simples, pezinho] = seed().services;
+  assert.equal(manualSubmitLabel(cabelo), 'Agendar · R$\u00a035,00');
+  assert.equal(manualSubmitLabel(barba), 'Agendar · R$\u00a035,00');
+  assert.equal(manualSubmitLabel(corteBarba), 'Agendar · R$\u00a060,00');
+  assert.equal(manualSubmitLabel(infantil), 'Agendar · R$\u00a035,00');
+  assert.equal(manualSubmitLabel(simples), 'Agendar · R$\u00a025,00');
+  assert.equal(manualSubmitLabel(pezinho), 'Agendar · R$\u00a015,00');
+  assert.equal(manualSubmitLabel({ consultation: true }), 'Agendar');
+  assert.equal(manualSubmitLabel({ consultation: true }, 18000), 'Agendar · R$\u00a0180,00');
 });
 
 test('grade e agrupamento manhã/tarde dos horários tocáveis', () => {
-  const times = gridTimes();
-  assert.equal(times.length, 17);
-  assert(!times.includes('11:30') && !times.includes('12:30'));
+  const times = gridTimes('2026-12-22'); // terça
+  assert.equal(times.length, 20);
+  assert(times.includes('11:30'));
   assert.equal(times[0], '09:00');
   assert.equal(times.at(-1), '18:30');
+  assert.equal(gridTimes('2026-12-21')[0], '13:00'); // segunda
+  assert.equal(gridTimes('2026-12-19')[0], '08:00'); // sábado
+  assert.equal(gridTimes('2026-12-19').at(-1), '16:30');
+  assert.deepEqual(gridTimes('2026-12-20'), []); // domingo
   const groups = groupTimes(['15:30', '09:00', '11:00', '15:30', '13:00']);
   assert.deepEqual(groups.map(g => [g.label, g.times]), [
     ['Manhã', ['09:00', '11:00']],
@@ -67,9 +72,9 @@ test('barbeiro registra atendimento de dia passado com preço da tabela', () => 
   const s = seed();
   const r = manual(s, { start: '2026-12-19T10:00:00-03:00' }).result.appointment;
   assert.equal(r.status, 'confirmed');
-  assert.equal(r.price_cents, 3000);
+  assert.equal(r.price_cents, 3500);
   assert.equal(r.start, '2026-12-19T13:00:00.000Z');
-  assert.equal(r.end, '2026-12-19T14:00:00.000Z');
+  assert.equal(r.end, '2026-12-19T13:40:00.000Z');
 });
 
 test('cliente continua sem reservar no passado', () => {
@@ -85,7 +90,7 @@ test('anotação passada não duplica horário ocupado nem concluído', () => {
   const s = seed();
   const first = manual(s, { start: '2026-12-19T10:00:00-03:00' }).result.appointment;
   assert.throws(
-    () => manual(s, { start: '2026-12-19T10:30:00-03:00', request_key: 'manual-simples-2' }),
+    () => manual(s, { start: '2026-12-19T10:00:00-03:00', request_key: 'manual-simples-2' }),
     /Já existe um atendimento nesse horário/,
   );
   call(s, admin, 'adminChange', { id: first.id, action: 'complete' });
@@ -98,27 +103,23 @@ test('anotação passada não duplica horário ocupado nem concluído', () => {
   assert.equal(manual(s, { start: '2026-12-19T10:00:00-03:00', request_key: 'manual-simples-4' }).result.appointment.status, 'confirmed');
 });
 
-test('dia passado mantém grade, domingo e almoço', () => {
+test('dia passado mantém grade e domingo fechado', () => {
   const s = seed();
-  assert.throws(() => manual(s, { start: '2026-12-20T10:00:00-03:00' }), /grade/); // domingo
-  assert.throws(() => manual(s, { start: '2026-12-19T11:30:00-03:00' }), /almoço/);
-  assert.throws(() => manual(s, { start: '2026-12-19T10:15:00-03:00' }), /grade/);
+  assert.throws(() => manual(s, { start: '2026-12-20T10:00:00-03:00' }), /funcionamento/); // domingo
+  assert.throws(() => manual(s, { start: '2026-12-19T10:15:00-03:00' }), /funcionamento/);
+  assert.throws(() => manual(s, { start: '2026-12-14T09:00:00-03:00' }), /funcionamento/); // segunda de manhã
 });
 
-test('sob consulta no passado usa valor e duração combinados', () => {
+test('selagem no passado usa preço e duração da tabela', () => {
   const s = seed();
-  const r = manual(s, { service_id: 6, start: '2026-12-19T14:00:00-03:00', price_cents: 18000, duration: 120 }).result.appointment;
-  assert.equal(r.price_cents, 18000);
+  const r = manual(s, { service_id: 10, start: '2026-12-19T14:00:00-03:00' }).result.appointment;
+  assert.equal(r.price_cents, 11000);
   assert.equal(r.end, '2026-12-19T19:00:00.000Z');
-  assert.throws(
-    () => manual(s, { service_id: 7, start: '2026-12-18T14:00:00-03:00', request_key: 'manual-simples-5' }),
-    /valor válido/,
-  );
 });
 
 test('serviço com preço ignora valor enviado e usa a tabela', () => {
   const s = seed();
   const r = manual(s, { price_cents: 1, duration: 15 }).result.appointment;
-  assert.equal(r.price_cents, 3000);
-  assert.equal(r.end, '2026-12-21T20:00:00.000Z');
+  assert.equal(r.price_cents, 3500);
+  assert.equal(r.end, '2026-12-21T19:40:00.000Z');
 });

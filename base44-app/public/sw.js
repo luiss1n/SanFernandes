@@ -21,7 +21,7 @@ const OFFLINE_HTML = `<!doctype html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f6f6f4">
-<title>SAN FERNANDES · Sem conexão</title>
+<title>DINIZ BARBEARIA · Sem conexão</title>
 <style>
 body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f6f6f4;color:#181819;font-family:system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
 h1{font-size:24px;margin:20px 0 8px}
@@ -53,7 +53,7 @@ self.addEventListener('activate', event => {
 });
 
 const STATIC_PREFIXES = ['/assets/', '/fonts/', '/icons/'];
-const STATIC_FILES = new Set(['/favicon.svg', '/manifest.webmanifest', '/apple-touch-icon.png']);
+const STATIC_FILES = new Set(['/favicon.png', '/logo-diniz.png', '/manifest.webmanifest', '/apple-touch-icon.png']);
 const isStatic = pathname =>
   STATIC_FILES.has(pathname) || STATIC_PREFIXES.some(prefix => pathname.startsWith(prefix));
 

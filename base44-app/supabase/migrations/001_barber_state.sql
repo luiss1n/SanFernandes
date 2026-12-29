@@ -1,4 +1,4 @@
--- SAN FERNANDES: snapshot operacional único (migração Base44 -> Supabase).
+-- DINIZ BARBEARIA: snapshot operacional único (Render + Supabase).
 --
 -- A tabela guarda exatamente o mesmo payload JSON de hoje, com uma
 -- revisão para o CAS (compare-and-swap) do store.js:

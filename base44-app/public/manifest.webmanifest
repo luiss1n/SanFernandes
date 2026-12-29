@@ -1,6 +1,6 @@
 {
-  "background_color": "#f6f6f4",
-  "description": "Agende seu atendimento na SAN FERNANDES. Escolha o serviço, encontre seu horário e confirme sua reserva.",
+  "background_color": "#faf6ee",
+  "description": "Agende seu atendimento na DINIZ BARBEARIA. Escolha o serviço, encontre seu horário e confirme sua reserva.",
   "display": "standalone",
   "icons": [
     {
@@ -24,9 +24,9 @@
   ],
   "id": "/",
   "lang": "pt-BR",
-  "name": "BARBEARIA SAN FERNANDES",
+  "name": "DINIZ BARBEARIA",
   "scope": "/",
-  "short_name": "SAN FERNANDES",
+  "short_name": "DINIZ",
   "start_url": "/",
-  "theme_color": "#f6f6f4"
+  "theme_color": "#faf6ee"
 }

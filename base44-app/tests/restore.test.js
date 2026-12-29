@@ -25,7 +25,7 @@ test('S6: backup válido restaura agenda, pagamento e cliente num estado vazio',
   assert.deepEqual(r.result.counts, { customers: 1, appointments: 1, payments: 1, expenses: 0, incomes: 0 });
   assert.equal(target.appointments.length, 1);
   assert.equal(target.appointments[0].id, appointment.id);
-  assert.equal(target.appointments[0].service_name, 'Corte de cabelo');
+  assert.equal(target.appointments[0].service_name, 'Cabelo');
   assert.equal(target.payments.length, 1);
   assert.equal(target.payments[0].amount, 3000);
   assert.equal(target.customers.length, 1);

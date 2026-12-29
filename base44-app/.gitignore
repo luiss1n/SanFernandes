@@ -4,3 +4,7 @@ dist/
 !.env.example
 test-results/
 public/fonts/*.woff2
+# Ícones gerados no prebuild a partir de public/logo-diniz.png (fonte, vai no Git)
+public/favicon.png
+public/apple-touch-icon.png
+public/icons/*.png

@@ -89,7 +89,7 @@ test('compartilhar: wa.me sem número, serviço, dia por extenso e hora', () => 
   const url = appointmentShareLink({ service_name: 'Corte de cabelo', status: 'confirmed', start: '2026-12-19T13:00:00Z', attendee: 'João Silva', phone: '+5511987654321' });
   assert.ok(url.startsWith('https://wa.me/?text='));
   const text = decodeURIComponent(url.split('?text=')[1]);
-  assert.match(text, /Reservei meu horário na Barbearia San Fernandes: Corte de cabelo, sábado, 19 de dezembro, às 10:00/);
+  assert.match(text, /Reservei meu horário na Diniz Barbearia: Corte de cabelo, sábado, 19 de dezembro, às 10:00/);
   assert.doesNotMatch(text, /João|Silva|98765/);
 });
 

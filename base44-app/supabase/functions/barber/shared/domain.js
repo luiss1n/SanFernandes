@@ -36,38 +36,55 @@ function horizon(now) {
 }
 export function seed() {
   return {
+    // Catálogo real da Diniz Barbearia (página pública no AppBarber,
+    // lida em 29/12/2026). Barba é "a partir de" R$ 35.
     services: [
-      [1, 'Corte de cabelo', 3000, 60, 60], [2, 'Corte de cabelo + barba', 5500, 60, 70],
-      [3, 'Somente barba', 2500, 30, 30], [4, 'Somente pezinho', 1000, 15, 15],
-      [5, 'Corte social', 2000, 30, 30], [6, 'Luzes', null, null, null], [7, 'Platinado', null, null, null],
-    ].map(([id, name, price_cents, reserved_minutes, expected_minutes]) => ({ id, name, price_cents, reserved_minutes, expected_minutes, consultation: reserved_minutes === null, active: true })),
+      [1, 'Cabelo', 3500, 40, 40], [2, 'Barba', 3500, 40, 40, true],
+      [3, 'Corte e Barba', 6000, 80, 80], [4, 'Corte infantil', 3500, 40, 40],
+      [5, 'Corte simples (1 pente)', 2500, 40, 40], [6, 'Pezinho', 1500, 20, 20],
+      [7, 'Sobrancelha', 1500, 20, 20], [8, 'Selagem', 6000, 120, 120],
+      [9, 'Selagem + corte', 8500, 120, 120], [10, 'Selagem + corte + barba', 11000, 120, 120],
+    ].map(([id, name, price_cents, reserved_minutes, expected_minutes, price_from]) => ({ id, name, price_cents, reserved_minutes, expected_minutes, consultation: false, price_from: Boolean(price_from), active: true })),
+    // Percentuais provisórios para demonstração: o combinado real da
+    // casa ainda não foi confirmado. Dono 100%, Alemão 50%.
+    professionals: [
+      { id: 'diniz', name: 'Diniz', commission_percent: 100, active: true },
+      { id: 'alemao', name: 'Alemão', commission_percent: 50, active: true },
+    ],
     customers: [], appointments: [], payments: [], expenses: [], incomes: [], requests: [], blocks: [], lunch: [], audit: [], notices: [],
   };
 }
-function checkSlot(s, start, minutes, now, manual = false, exclude, allowPast = false) {
+// Horário de funcionamento por dia da semana (0=domingo), lido da página
+// pública da Diniz: seg 13h-19h, ter-sex 9h-19h, sáb 8h-17h, dom fechado.
+// Último início é 30 min antes de fechar, na grade de 30 em 30.
+export const OPENING = { 0: null, 1: ['13:00', '18:30'], 2: ['09:00', '18:30'], 3: ['09:00', '18:30'], 4: ['09:00', '18:30'], 5: ['09:00', '18:30'], 6: ['08:00', '16:30'] };
+export function openingFor(day) {
+  return OPENING[new Date(`${day}T12:00:00Z`).getUTCDay()];
+}
+function checkSlot(s, start, minutes, now, manual = false, exclude, allowPast = false, professionalId = 'diniz') {
   const day = dayOf(start), t = timeOf(start), n = new Date(start);
   const past = n <= now;
   // Só o barbeiro anota atendimento que já aconteceu (registro de controle,
   // com confirmação na tela). Cliente continua sem reservar no passado.
   if (past && !allowPast) fail('Esse horário já passou. Escolha outro horário.');
   if (!manual && day > horizon(now)) fail('Reservas online estão disponíveis para os próximos dois meses.');
-  if (new Date(`${day}T12:00:00Z`).getUTCDay() === 0 || !/^\d{2}:(00|30)$/.test(t) || n.getUTCSeconds() || n.getUTCMilliseconds() || t < '09:00' || t > '18:30') fail('Escolha um horário da grade, de segunda a sábado, das 9h às 18h30.');
-  if (t >= '11:30' && t < '13:00' && !(s.lunch.includes(day) && t === '11:30')) fail('Esse horário está reservado para o almoço.');
+  const opening = openingFor(day);
+  if (!opening || !/^\d{2}:(00|30)$/.test(t) || n.getUTCSeconds() || n.getUTCMilliseconds() || t < opening[0] || t > opening[1]) fail('Escolha um horário dentro do funcionamento: segunda das 13h às 19h, terça a sexta das 9h às 19h, sábado das 8h às 17h.');
   const end = new Date(n.getTime() + minutes * 60000).toISOString();
   for (const a of s.appointments) {
     // No passado, concluído/falta também contam: anotar duas vezes o mesmo
     // atendimento duplicaria o controle. No futuro, só ativo bloqueia.
     const blocking = past && allowPast ? a.status !== 'cancelled' : ACTIVE.includes(a.status);
-    if (a.id === exclude || !blocking || dayOf(a.start) !== day || a.start >= end || a.end <= start) continue;
+    if (a.id === exclude || !blocking || (a.professional_id || 'diniz') !== professionalId || dayOf(a.start) !== day || a.start >= end || a.end <= start) continue;
     // Tempo reservado bloqueia a grade; tempo estimado só gera aviso via warning().
     fail(past ? 'Já existe um atendimento nesse horário. Escolha outro horário.' : 'Esse horário acabou de ser ocupado. Escolha outro horário.');
   }
-  if (s.blocks.some(b => b.start < end && b.end > start)) fail('Esse horário está bloqueado pelo barbeiro.');
+  if (s.blocks.some(b => (!b.professional_id || b.professional_id === professionalId) && b.start < end && b.end > start)) fail('Esse horário está bloqueado pelo barbeiro.');
   return end;
 }
-function warning(s, start, exclude) {
+function warning(s, start, exclude, professionalId = 'diniz') {
   let end = 0;
-  for (const a of s.appointments.filter(a => ACTIVE.includes(a.status) && a.id !== exclude && dayOf(a.start) === dayOf(start) && a.start < start).sort((a, b) => a.start.localeCompare(b.start))) {
+  for (const a of s.appointments.filter(a => ACTIVE.includes(a.status) && a.id !== exclude && (a.professional_id || 'diniz') === professionalId && dayOf(a.start) === dayOf(start) && a.start < start).sort((a, b) => a.start.localeCompare(b.start))) {
     end = Math.max(end, Date.parse(a.start)) + (a.expected_minutes + a.delay_minutes) * 60000;
   }
   return end > Date.parse(start);
@@ -323,6 +340,17 @@ function financeSummary(s, day, now) {
       .map(p => ({ id: p.id, appointment_id: p.appointment_id, amount: p.amount, method: p.method, reason: p.reason, date: dayOf(p.received_at), attendee: s.appointments.find(a => a.id === p.appointment_id)?.attendee || '' })),
   };
 }
+function professionalSummary(s, day) {
+  const month = day.slice(0, 7);
+  return (Array.isArray(s.professionals) ? s.professionals : []).map(pro => {
+    const mine = s.appointments.filter(a => (a.professional_id || 'diniz') === pro.id);
+    const dayList = mine.filter(a => dayOf(a.start) === day && a.status !== 'cancelled');
+    const monthCompleted = mine.filter(a => a.status === 'completed' && dayOf(a.start).slice(0, 7) === month);
+    const ids = new Set(mine.map(a => a.id));
+    const received_cents = s.payments.filter(p => ids.has(p.appointment_id) && dayOf(p.received_at).slice(0, 7) === month).reduce((sum, p) => sum + p.amount, 0);
+    return { ...pro, day_appointments: dayList.length, month_completed: monthCompleted.length, month_received_cents: received_cents, month_commission_cents: Math.round(received_cents * pro.commission_percent / 100) };
+  });
+}
 const visible = (s, a, now) => ({ ...a, status: a.status === 'pending' && Date.parse(a.start) <= now.getTime() ? 'confirmed' : a.status, paid_cents: paid(s, a.id), change_pending: s.requests.some(r => r.appointment_id === a.id && r.status === 'pending') });
 function futureCount(s, number, now, exclude) {
   return s.appointments.filter(a => a.phone === number && a.id !== exclude && ACTIVE.includes(a.status) && Date.parse(a.start) > now.getTime()).length;
@@ -341,7 +369,7 @@ function change(s, a, action, start, now, admin) {
     target = instant(start);
     others = futureCount(s, a.phone, now, a.id);
     if (!admin && others >= 2) fail('Você já tem dois agendamentos futuros. Cancele um antes de remarcar.');
-    end = checkSlot(s, target, (Date.parse(a.end) - Date.parse(a.start)) / 60000, now, admin, a.id);
+    end = checkSlot(s, target, (Date.parse(a.end) - Date.parse(a.start)) / 60000, now, admin, a.id, false, a.professional_id || 'diniz');
   }
   if (!admin && (['completed', 'no_show'].includes(a.status) || s.payments.some(p => p.appointment_id === a.id))) {
     if (s.requests.some(r => r.appointment_id === a.id && r.status === 'pending')) fail('Já existe um pedido aguardando o barbeiro.');
@@ -383,6 +411,15 @@ function validateBackup(p) {
     if (typeof sv.consultation !== 'boolean' || typeof sv.active !== 'boolean') fail('Backup inválido: serviço incompleto.', 400);
   }
   noDuplicates(p.services, 'serviço');
+  const professionalIds = new Set(['diniz', 'alemao']);
+  if (p.professionals !== undefined) {
+    if (!Array.isArray(p.professionals) || !p.professionals.length) fail('Backup inválido: profissionais.', 400);
+    for (const pro of p.professionals) {
+      if (!isObj(pro) || !isId(pro.id) || typeof pro.name !== 'string' || !pro.name.trim() || !Number.isSafeInteger(pro.commission_percent) || pro.commission_percent < 0 || pro.commission_percent > 100 || typeof pro.active !== 'boolean') fail('Backup inválido: profissional incompleto.', 400);
+    }
+    noDuplicates(p.professionals, 'profissional');
+    professionalIds.clear(); for (const pro of p.professionals) professionalIds.add(pro.id);
+  }
   const serviceIds = new Set(p.services.map(sv => sv.id));
   for (const c of p.customers) {
     if (!isObj(c)) fail('Backup inválido: cliente inválido.', 400);
@@ -404,6 +441,7 @@ function validateBackup(p) {
     if (!['confirmed', 'pending', 'cancelled', 'completed', 'no_show'].includes(a.status)) fail('Backup inválido: agendamento incompleto.', 400);
     if (a.customer_id !== null && !customerIds.has(a.customer_id)) fail('Backup inválido: agendamento sem cliente válido.', 400);
     if (!Number.isSafeInteger(a.price_cents) || !Number.isSafeInteger(a.expected_minutes) || !Number.isSafeInteger(a.delay_minutes) || a.delay_minutes < 0 || !Number.isSafeInteger(a.revision) || a.revision < 0) fail('Backup inválido: agendamento incompleto.', 400);
+    if (a.professional_id !== undefined && !professionalIds.has(a.professional_id)) fail('Backup inválido: agendamento sem profissional válido.', 400);
     if (!['manual', 'online'].includes(a.origin) || typeof a.request_key !== 'string' || !a.request_key || !isInstant(a.scheduled_at)) fail('Backup inválido: agendamento incompleto.', 400);
   }
   noDuplicates(p.appointments, 'agendamento');
@@ -487,26 +525,31 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   // junto com a próxima escrita, sem migração separada.
   if (!Array.isArray(s.expenses)) { s.expenses = []; normalized = true; }
   if (!Array.isArray(s.incomes)) { s.incomes = []; normalized = true; }
+  if (!Array.isArray(s.professionals) || !s.professionals.length) { s.professionals = seed().professionals; normalized = true; }
+  for (const a of s.appointments) if (!a.professional_id) { a.professional_id = 'diniz'; a.professional_name = 'Diniz'; normalized = true; }
   for (const a of s.appointments) {
     if (a.status === 'pending' && Date.parse(a.start) <= now.getTime()) { a.status = 'confirmed'; a.revision++; normalized = true; }
   }
 
   if (action === 'session') return result({ user: user ? { id: user.id, email: user.email, name: user.full_name, admin } : null, customer: customer || null, today: dayOf(now), horizon: horizon(now) });
-  if (action === 'services') return result({ services: s.services.filter(x => x.active) });
+  if (action === 'services') return result({ services: s.services.filter(x => x.active), professionals: s.professionals.filter(x => x.active) });
   if (action === 'availability') {
     const day = date(data.date);
     const service = s.services.find(x => x.id === data.service_id && x.active);
     if (!service) fail('Escolha um serviço disponível.', 404);
     const original = data.exclude ? appointment(data.exclude) : null;
+    const professional = s.professionals.find(x => x.id === (data.professional_id || original?.professional_id || 'diniz') && x.active);
+    if (!professional) fail('Escolha um barbeiro disponível.', 404);
     const duration = original ? (Date.parse(original.end) - Date.parse(original.start)) / 60000 : service.reserved_minutes;
     const slots = [];
-    if (!service.consultation) for (let i = 0; i < 20; i++) {
-      const t = `${String(9 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
+    const opening = openingFor(day);
+    if (!service.consultation && opening) for (let mins = Number(opening[0].slice(0, 2)) * 60 + Number(opening[0].slice(3)); mins <= Number(opening[1].slice(0, 2)) * 60 + Number(opening[1].slice(3)); mins += 30) {
+      const t = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
       const start = instant(`${day}T${t}:00-03:00`);
-      try { checkSlot(s, start, duration, now, false, original?.id); slots.push({ start, time: t, warning: warning(s, start, original?.id) }); }
+      try { checkSlot(s, start, duration, now, false, original?.id, false, professional.id); slots.push({ start, time: t, warning: warning(s, start, original?.id, professional.id) }); }
       catch (e) { if (!(e instanceof RuleError)) throw e; }
     }
-    return result({ slots });
+    return result({ slots, professional });
   }
   if (action.startsWith('admin') || ['service', 'payment', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'customerDelete', 'backup', 'restore'].includes(action)) requireAdmin();
   if (action === 'profile') {
@@ -541,16 +584,18 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
       : requireCustomer();
     if (c?.blocked) fail('Entre em contato com o barbeiro para agendar.', 403);
     const attendee = text(data.attendee || c?.name, 'o nome de quem será atendido');
+    const professional = s.professionals.find(x => x.id === (data.professional_id || 'diniz') && x.active);
+    if (!professional) fail('Escolha um barbeiro disponível.', 404);
     const existing = s.appointments.find(a => a.request_key === key && a.created_by === user.id);
     if (existing) {
-      if (existing.service_id !== service.id || existing.start !== start || existing.attendee !== attendee || existing.phone !== number) fail('Essa identificação já foi usada. Inicie uma nova reserva.');
+      if (existing.service_id !== service.id || existing.start !== start || existing.attendee !== attendee || existing.phone !== number || (existing.professional_id || 'diniz') !== professional.id) fail('Essa identificação já foi usada. Inicie uma nova reserva.');
       return result({ appointment: visible(s, existing, now) });
     }
     const count = futureCount(s, number, now);
     if (!manual && count >= 2) fail('Você já tem dois agendamentos futuros. Cancele ou remarque um deles.');
     const minutes = service.consultation ? int(data.duration, 15, 480) : service.reserved_minutes;
-    const end = checkSlot(s, start, minutes, now, manual, undefined, manual);
-    const a = { id: uid(), customer_id: c?.id || null, created_by: user.id, phone: number, attendee, service_id: service.id, service_name: service.name, start, end, expected_minutes: service.consultation ? minutes : service.expected_minutes, delay_minutes: 0, price_cents: service.consultation ? int(data.price_cents) : service.price_cents, status: !manual && count ? 'pending' : 'confirmed', origin: manual ? 'manual' : 'online', revision: 0, request_key: key, scheduled_at: now.toISOString() };
+    const end = checkSlot(s, start, minutes, now, manual, undefined, manual, professional.id);
+    const a = { id: uid(), customer_id: c?.id || null, created_by: user.id, phone: number, attendee, service_id: service.id, service_name: service.name, professional_id: professional.id, professional_name: professional.name, start, end, expected_minutes: service.consultation ? minutes : service.expected_minutes, delay_minutes: 0, price_cents: service.consultation ? int(data.price_cents) : service.price_cents, status: !manual && count ? 'pending' : 'confirmed', origin: manual ? 'manual' : 'online', revision: 0, request_key: key, scheduled_at: now.toISOString() };
     s.appointments.push(a); event(s, user, action, a.id, now); notify(s, a, 'Agendamento registrado. Consulte os detalhes em Meus horários.', now);
     return changed({ appointment: visible(s, a, now) });
   }
@@ -607,7 +652,17 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const day_by_method = { pix: 0, cash: 0, card: 0 };
     for (const p of payments) if (p.method in day_by_method) day_by_method[p.method] += p.amount;
     for (const i of dayIncomes) if (i.method in day_by_method) day_by_method[i.method] += i.amount_cents;
-    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0) + dayIncomes.reduce((sum, i) => sum + i.amount_cents, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), day_by_method, week: weekSummary(s, now), away_customers: awayCustomers(s, now), month: monthSummary(s, day), finance: financeSummary(s, day, now), customers: s.customers, services: s.services });
+    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0) + dayIncomes.reduce((sum, i) => sum + i.amount_cents, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), day_by_method, week: weekSummary(s, now), away_customers: awayCustomers(s, now), month: monthSummary(s, day), finance: financeSummary(s, day, now), customers: s.customers, services: s.services, professionals: professionalSummary(s, day) });
+  }
+  if (action === 'adminProfessionalSave') {
+    const pro = s.professionals.find(x => x.id === data.id);
+    if (!pro) fail('Profissional não encontrado.', 404);
+    pro.name = text(data.name, 'o nome do profissional');
+    pro.commission_percent = int(data.commission_percent, 0, 100);
+    if (typeof data.active === 'boolean') pro.active = data.active;
+    for (const a of s.appointments) if (a.professional_id === pro.id) a.professional_name = pro.name;
+    event(s, user, action, pro.id, now);
+    return changed({ message: 'Profissional atualizado.', professional: pro });
   }
   if (action === 'adminExpenseSave') {
     const amount_cents = int(data.amount_cents, 1);
@@ -701,8 +756,8 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   if (action === 'block') {
     const start = instant(data.start), end = instant(data.end), reason = text(data.reason, 'o motivo');
     if (end <= start) fail('O fim do bloqueio deve ser depois do início.', 400);
-    if (s.appointments.some(a => ACTIVE.includes(a.status) && a.start < end && a.end > start)) fail('Resolva os agendamentos desse período antes de bloquear.');
-    s.blocks.push({ id: uid(), start, end, reason }); event(s, user, action, start, now);
+    if (s.appointments.some(a => ACTIVE.includes(a.status) && (!data.professional_id || (a.professional_id || 'diniz') === data.professional_id) && a.start < end && a.end > start)) fail('Resolva os agendamentos desse período antes de bloquear.');
+    s.blocks.push({ id: uid(), start, end, reason, professional_id: data.professional_id && s.professionals.some(x => x.id === data.professional_id) ? data.professional_id : null }); event(s, user, action, start, now);
     return changed({ message: 'Período bloqueado.' });
   }
   if (action === 'unblock') {
@@ -789,6 +844,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     for (const key of ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices']) s[key] = structuredClone(payload[key]);
     s.expenses = structuredClone(payload.expenses || []);
     s.incomes = structuredClone(payload.incomes || []);
+    s.professionals = structuredClone(payload.professionals || seed().professionals);
     return changed({ message: 'Backup restaurado.', counts: { customers: s.customers.length, appointments: s.appointments.length, payments: s.payments.length, expenses: s.expenses.length, incomes: s.incomes.length } });
   }
   fail('Ação não encontrada.', 404);

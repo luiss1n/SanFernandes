@@ -23,7 +23,7 @@ test('setup: banco vazio cria o estado canônico com seed', async () => {
   assert.deepEqual(result, { id: 'main', message: 'Banco já configurado.' });
   assert.equal(db.rows.length, 1);
   assert.equal(db.rows[0].revision, 0);
-  assert.equal(db.rows[0].payload.services.length, 7);
+  assert.equal(db.rows[0].payload.services.length, 10);
 });
 
 test('setup: estado canônico existente não duplica', async () => {

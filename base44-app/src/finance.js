@@ -13,7 +13,7 @@ export const EXPENSE_CATEGORY_LABELS = {
   energy: 'Energia',
   supplier: 'Fornecedor',
 };
-// Botões do lançamento rápido, na ordem que o Lucas fala.
+// Botões do lançamento rápido, na ordem que o Diniz fala.
 export const EXPENSE_CATEGORY_BUTTONS = ['light', 'water', 'internet', 'blades', 'product', 'rent', 'personal', 'other'];
 export const categoryLabel = category => EXPENSE_CATEGORY_LABELS[category] || 'Outro';
 

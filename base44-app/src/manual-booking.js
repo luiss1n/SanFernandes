@@ -36,15 +36,18 @@ export function pastDayWarning(day, today) {
   };
 }
 
-// Grade de inícios do sistema (segunda a sábado, 9h às 18h30, de 30 em 30).
+// Grade de inícios da Diniz por dia da semana: seg 13h-18h30,
+// ter-sex 9h-18h30, sáb 8h-16h30, domingo fechado (grade de 30 em 30).
 // Usada quando a disponibilidade não responde a lista: dia passado
-// (registro de controle) e serviço sob consulta (duração combinada na
-// hora). O servidor continua validando grade, almoço, bloqueio e choque.
-export function gridTimes() {
+// (registro de controle) e serviço sob consulta. O servidor continua
+// validando grade, bloqueio e choque.
+const OPENING = { 0: null, 1: ['13:00', '18:30'], 2: ['09:00', '18:30'], 3: ['09:00', '18:30'], 4: ['09:00', '18:30'], 5: ['09:00', '18:30'], 6: ['08:00', '16:30'] };
+export function gridTimes(day) {
+  const opening = day ? OPENING[new Date(`${day}T12:00:00Z`).getUTCDay()] : OPENING[2];
+  if (!opening) return [];
   const times = [];
-  for (let i = 0; i < 20; i++) {
-    const t = `${String(9 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`;
-    if (t < '11:30' || t >= '13:00') times.push(t);
+  for (let mins = Number(opening[0].slice(0, 2)) * 60 + Number(opening[0].slice(3)); mins <= Number(opening[1].slice(0, 2)) * 60 + Number(opening[1].slice(3)); mins += 30) {
+    times.push(`${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
   }
   return times;
 }

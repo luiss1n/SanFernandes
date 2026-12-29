@@ -47,7 +47,7 @@ test('adaptador: read devolve revisão e payload; linha ausente devolve null', a
   const store = createSupabaseStore(client, 'main');
   const record = await store.read();
   assert.equal(record.revision, 7);
-  assert.equal(record.payload.services.length, 7);
+  assert.equal(record.payload.services.length, 10);
   assert.equal(await createSupabaseStore(client, 'outro').read(), null);
 });
 
@@ -115,6 +115,6 @@ test('execute: leitura sem escrita não chama compare', async () => {
     compare: async () => { compares++; return true; },
   };
   const result = await executeWithIdentity(store, null, 'services', {}, now);
-  assert.equal(result.services.length, 7);
+  assert.equal(result.services.length, 10);
   assert.equal(compares, 0);
 });
