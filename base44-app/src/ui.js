@@ -28,6 +28,7 @@ export function modal(title, body, onSubmit) {
   dialog.innerHTML = `<form><div class="dialog-heading"><h2 id="dialog-title">${h(title)}</h2><button type="button" data-close aria-label="Fechar">×</button></div>${body}<p class="error" role="alert" id="dialog-error"></p></form>`;
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   dialog.onclose = () => { if (opener?.isConnected) opener.focus(); };
+  dialog.querySelector('form').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target?.tagName === 'SELECT') e.preventDefault(); });
   dialog.querySelector('form').onsubmit = async e => {
     e.preventDefault(); const button = e.submitter; if (!button || button.disabled) return;
     button.disabled = true; button.setAttribute('aria-busy', 'true');
