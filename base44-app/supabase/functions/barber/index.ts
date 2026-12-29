@@ -13,15 +13,14 @@
 // - reconciliação de identidade na primeira ação autenticada que precisa
 //   dela (ver shared/identity.js).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { checkRateLimit } from './shared/rate-limit.js';
-import { RuleError } from './shared/domain.js';
+import { checkRateLimit, isWriteAction } from './shared/rate-limit.js';
+import { RuleError, professionalForUser } from './shared/domain.js';
 import { enforceAccess } from './shared/access.js';
 import { mapAuthUser } from './shared/auth-user.js';
 import { executeWithIdentity } from './shared/identity.js';
 import { createSupabaseStore } from './shared/supabase-store.js';
 import { setupState } from './shared/setup.js';
 
-const WRITE_ACTIONS = new Set(['reserve', 'adminReserve', 'change', 'adminChange', 'payment', 'profile', 'service', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'backup', 'restore', 'setup']);
 
 function corsHeaders() {
   return {
@@ -76,7 +75,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const { action, data = {} } = JSON.parse(raw);
     // S10: limite por IP antes da autenticação (vale também para anônimo).
     const ip = (req.headers.get('x-forwarded-for') || req.headers.get('cf-connecting-ip') || '').split(',')[0].trim() || 'unknown';
-    const isWrite = WRITE_ACTIONS.has(action);
+    const isWrite = isWriteAction(action);
     if (!checkRateLimit(`ip:${ip}:${isWrite ? 'w' : 'r'}`, isWrite ? 30 : 180)) {
       return json({ error: 'Muitas tentativas. Aguarde um pouco e tente novamente.' }, 429);
     }
@@ -87,7 +86,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (accessMode !== 'public' || !['services', 'availability'].includes(action) || data.exclude) {
       user = await authenticate(req, ownerId);
     }
-    enforceAccess(user, accessMode, ownerId);
+    try {
+      enforceAccess(user, accessMode, ownerId);
+    } catch (error) {
+      // Login individual do barbeiro: no modo restrito, quem tem e-mail
+      // verificado cadastrado pelo dono entra só na própria agenda
+      // (o domínio limita as ações). Sem cadastro, continua barrado.
+      const restricted = error instanceof RuleError && error.status === 403 && user?.email_verified;
+      if (!restricted) throw error;
+      const peek = createSupabaseStore(serviceClient(), Deno.env.get('BARBER_STATE_ID') || 'main');
+      const record = await peek.read();
+      if (!record || !professionalForUser(record.payload, user)) throw error;
+    }
     // S10: limite por usuário autenticado nas escritas.
     if (user?.id && isWrite && !checkRateLimit(`user:${user.id}:w`, 30)) {
       return json({ error: 'Muitas tentativas. Aguarde um pouco e tente novamente.' }, 429);

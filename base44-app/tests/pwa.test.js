@@ -41,7 +41,7 @@ test('manifest válido com identidade, cores e ícones gerados no build', async 
 
 test('ícones nascem da logo oficial recortada, sem aproximação SVG', async () => {
   const generator = await readText('../scripts/generate-icons.mjs');
-  assert.match(generator, /public\/logo-diniz\.png/);
+  assert.match(generator, /public\/logo-diniz-small\.webp/);
   assert.match(generator, /apple-touch-icon\.png/);
   assert.match(generator, /favicon\.png/);
   assert.deepEqual(pngSize(await read('../public/logo-diniz.png')), { width: 1024, height: 1024 });
@@ -51,11 +51,11 @@ test('ícones nascem da logo oficial recortada, sem aproximação SVG', async ()
   catch (e) { if (e.code !== 'ENOENT') throw e; }
   const html = await readText('../index.html');
   assert.match(html, /<link rel="icon" type="image\/png" sizes="64x64" href="\/favicon\.png">/);
-  assert.match(html, /class="brand-logo" src="\/logo-diniz\.png"/);
+  assert.match(html, /class="brand-logo" src="\/logo-diniz-small\.webp"/);
   assert.doesNotMatch(html, /brand-text|favicon\.svg/, 'logo já traz nome e tagline, sem duplicar');
   const app = await readText('../src/app.js');
-  assert.match(app, /class="footer-logo" src="\/logo-diniz\.png"/);
-  assert.match(app, /class="beta-logo" src="\/logo-diniz\.png"/);
+  assert.match(app, /footer-logo.*HOUSE\.logoSmall/);
+  assert.match(app, /beta-logo.*HOUSE\.logoSmall/);
   assert.doesNotMatch(app, /brand-seal|footer-name/, 'sem selo aproximado nem nome repetido');
 });
 

@@ -21,10 +21,10 @@ test('catálogo é o da página pública da Diniz', () => {
 });
 
 test('horários por dia da semana: seg tarde, ter-sex, sáb manhã, dom fechado', () => {
-  assert.deepEqual(openingFor('2026-12-28'), ['13:00', '18:30']); // segunda
-  assert.deepEqual(openingFor('2026-12-29'), ['09:00', '18:30']); // terça
-  assert.deepEqual(openingFor('2027-01-01'), ['09:00', '18:30']); // sexta
-  assert.deepEqual(openingFor('2027-01-02'), ['08:00', '16:30']); // sábado
+  assert.deepEqual(openingFor('2026-12-28'), ['13:00', '19:00']); // segunda
+  assert.deepEqual(openingFor('2026-12-29'), ['09:00', '19:00']); // terça
+  assert.deepEqual(openingFor('2027-01-01'), ['09:00', '19:00']); // sexta
+  assert.deepEqual(openingFor('2027-01-02'), ['08:00', '17:00']); // sábado
   assert.equal(openingFor('2027-01-03'), null); // domingo
   const s = stateWithCustomer();
   const monday = dispatch(s, client, 'availability', { date: '2026-12-28', service_id: 1, professional_id: 'diniz' }, now).result.slots;

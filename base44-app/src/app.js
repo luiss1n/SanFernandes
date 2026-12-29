@@ -10,6 +10,7 @@ import { BETA_POPUP_KEY, detectPlatform, shouldShowBetaPopup, installSteps } fro
 import { pickHighlightService, highlightDays, highlightDateLabel, pickHighlight } from './today-highlight.js';
 import { transitionDirection } from './page-transition.js';
 import { appointmentShareLink } from './whatsapp.js';
+import { HOUSE } from '../supabase/functions/barber/shared/house-config.js';
 
 // Capturado antes de qualquer chamada à API: o SDK consome o ?code= do
 // retorno do Google e limpa a URL, então depois não dá para distinguir
@@ -27,6 +28,8 @@ const setClientPreview = value => {
   try { value ? sessionStorage.setItem(PREVIEW_KEY, '1') : sessionStorage.removeItem(PREVIEW_KEY); } catch {}
 };
 const isAdmin = () => Boolean(session?.user?.admin);
+const staffProfessional = () => session?.user?.professional || null;
+const isStaff = () => Boolean(staffProfessional());
 const previewActive = () => isAdmin() && clientPreview;
 const writeBlocked = () => clientWriteBlocked({ admin: isAdmin(), preview: clientPreview });
 const PREVIEW_WRITE_MESSAGE = 'Você está vendo como cliente. Para agendar para alguém, volte ao painel e use Novo atendimento.';
@@ -43,6 +46,13 @@ function exitClientPreview() {
 // e troca manual de hash. Na prévia, chegar ao #painel encerra a prévia.
 function applyRouteRule() {
   if (!session) return;
+  if (isStaff()) {
+    if (clientPreview) setClientPreview(false);
+    if (location.hash !== '#painel' && location.hash !== '#privacidade') {
+      window.history.replaceState({}, document.title, `${location.pathname}${location.search}#painel`);
+    }
+    return;
+  }
   if (!isAdmin()) { if (clientPreview) setClientPreview(false); return; }
   if (clientPreview && location.hash === '#painel') setClientPreview(false);
   if (shouldRedirectToPanel({ admin: true, hash: location.hash, preview: clientPreview, loginReturn })) {
@@ -51,9 +61,14 @@ function applyRouteRule() {
 }
 
 const main = document.querySelector('main');
-let session, services = [], professionals = [{ id: 'diniz', name: 'Diniz' }, { id: 'alemao', name: 'Alemão' }], busy = false, error = '', slots = [], loadingSlots = false, slotRequest = 0;
+document.title = `${HOUSE.displayName} · Agendamento`;
+document.querySelector('.brand-logo')?.setAttribute('src', HOUSE.logoSmall);
+document.querySelector('.brand')?.setAttribute('aria-label', `${HOUSE.name}, início`);
+const headerNote = document.querySelector('.header-note');
+if (headerNote) headerNote.textContent = `Tradição e estilo em ${HOUSE.city}.`;
+let session, services = [], professionals = HOUSE.professionals.map(p => ({ id: p.id, name: p.name })), busy = false, error = '', slots = [], loadingSlots = false, slotRequest = 0;
 let step = 1, success = null, highlight = { status: 'idle' }, highlightRequest = 0, history = null, historyError = '', historyLoading = false, historyRequest = 0, reschedule = null;
-const booking = { professional: 'diniz', service: null, date: '', start: '', other: false, attendee: '', name: '', phone: '', price_notices: true, request_key: crypto.randomUUID() };
+const booking = { professional: HOUSE.professionals[0].id, service: null, date: '', start: '', other: false, attendee: '', name: '', phone: '', price_notices: true, request_key: crypto.randomUUID() };
 try {
   const draft = JSON.parse(sessionStorage.getItem('sf-booking') || 'null');
   if (draft && Number.isInteger(draft.service) && typeof draft.date === 'string' && typeof draft.start === 'string') Object.assign(booking, { professional: draft.professional || 'diniz', service: draft.service, date: draft.date, start: draft.start });
@@ -75,7 +90,7 @@ function setFocus() { requestAnimationFrame(() => main.querySelector('h1, h2[tab
 function errorBox(message) { return message ? `<div class="error-box" role="alert">${h(message)}</div>` : ''; }
 function button(text, action, extra = '') { return `<button type="button" class="button secondary" data-action="${action}" ${extra}>${text}</button>`; }
 function consultation() {
-  const number = (import.meta.env.VITE_BARBER_WHATSAPP || '5535999030774').replace(/\D/g, '');
+  const number = (import.meta.env.VITE_BARBER_WHATSAPP || HOUSE.whatsapp).replace(/\D/g, '');
   modal('Vamos conversar sobre seu visual', `<p>Luzes e platinado precisam de uma avaliação para combinar valor e duração.</p>${number ? `<a class="button" href="https://wa.me/${h(number)}?text=${encodeURIComponent('Olá! Gostaria de consultar sobre luzes ou platinado.')}" target="_blank" rel="noopener noreferrer">Conversar no WhatsApp</a>` : '<p>Combine o atendimento diretamente com o barbeiro antes de reservar.</p>'}`, async () => {});
 }
 function summary() {
@@ -110,7 +125,7 @@ function highlightCard() {
     return `<section class="today-card today-skeleton" aria-hidden="true"><span class="skl skl-title"></span><span class="skl skl-line"></span><div class="today-chips"><span class="skl skl-chip"></span><span class="skl skl-chip"></span><span class="skl skl-chip"></span></div></section>`;
   }
   const s = highlight.service;
-  return `<section class="today-card" aria-label="Horários livres em destaque"><div class="today-head"><h2>${h(highlight.title)}</h2><p>${h(highlightDateLabel(highlight.date))}</p></div><div class="today-chips">${highlight.slots.map(slot => `<button type="button" class="today-chip" data-highlight-slot="${h(slot.start)}" aria-label="Reservar ${h(s.name)} ${highlight.offset === 0 ? 'hoje' : h(highlightDateLabel(highlight.date))} às ${h(slot.time)}">${h(slot.time)}</button>`).join('')}</div><p class="today-note">${h(s.name)} com ${h(professional()?.name || 'Diniz')} · ${money(s.price_cents)} — toque num horário e já cai na confirmação. Dá para trocar o serviço depois.</p></section>`;
+  return `<section class="today-card" aria-label="Horários livres em destaque"><div class="today-head"><h2>${h(highlight.title)}</h2><p>${h(highlightDateLabel(highlight.date))}</p></div><div class="today-chips">${highlight.slots.map(slot => `<button type="button" class="today-chip" data-highlight-slot="${h(slot.start)}" aria-label="Reservar ${h(s.name)} ${highlight.offset === 0 ? 'hoje' : h(highlightDateLabel(highlight.date))} às ${h(slot.time)}">${h(slot.time)}</button>`).join('')}</div><p class="today-note">${h(s.name)} com ${h(professional()?.name || HOUSE.professionals[0].name)} · ${money(s.price_cents)} — toque num horário e já cai na confirmação. Dá para trocar o serviço depois.</p></section>`;
 }
 function serviceStep() {
   return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">Com quem e o que vamos fazer?</h2><span>01 / 03</span></div><div class="professional-picker" role="group" aria-label="Escolher barbeiro">${professionals.map(p => `<button type="button" class="professional-card ${booking.professional === p.id ? 'selected' : ''}" data-professional="${h(p.id)}" aria-pressed="${booking.professional === p.id}"><span class="professional-initial">${h(p.name.slice(0, 1))}</span><span><strong>${h(p.name)}</strong><small>Barbeiro</small></span>${booking.professional === p.id ? icon('check') : ''}</button>`).join('')}</div><div class="service-list">${services.filter(s => !s.consultation).map(s => `<button class="service-card ${booking.service === s.id ? 'selected' : ''}" data-service="${s.id}" aria-pressed="${booking.service === s.id}"><span class="service-symbol">${icon(serviceIcon(s.name))}</span><span class="service-info"><strong>${h(s.name)}</strong><span>${s.expected_minutes} min estimados</span></span><span class="service-value">${s.price_from ? '<small class="price-from">a partir de</small>' : ''}${money(s.price_cents)}<span class="selection-dot">${booking.service === s.id ? icon('check') : ''}</span></span></button>`).join('')}</div><div class="consultation"><div><strong>Barbearia tradicional desde 2016.</strong><p>Café especial e cerveja gelada enquanto você espera.</p></div></div></section>`;
@@ -143,25 +158,25 @@ function profileFields() {
 }
 function confirmStep() {
   const s = service();
-  return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">Tudo certo para reservar?</h2><span>03 / 03</span></div><div class="review-card"><div>${icon('scissors')}<span><strong>${h(s?.name)}</strong><small>${s?.expected_minutes} min estimados · ${money(s?.price_cents)}</small></span><button class="text-button" data-action="edit-service">Alterar</button></div><div>${icon('user')}<span><strong>Com ${h(professional()?.name || 'Diniz')}</strong><small>Barbeiro escolhido</small></span><button class="text-button" data-action="edit-service">Alterar</button></div><div>${icon('calendar')}<span><strong>${h(dayLabel(booking.date))}</strong><small>às ${h(timeLabel(booking.start))}</small></span><button class="text-button" data-action="edit-date">Alterar</button></div></div>${!session.user ? '<div class="login-note"><h3>Entre para confirmar seu horário.</h3><p>Seu serviço e horário ficam salvos enquanto você entra na conta.</p></div>' : !session.customer ? `<form id="booking-profile" class="form-stack"><h3>Como podemos falar com você?</h3>${profileFields()}</form>` : `<div class="customer-note">${icon('user')}<div><strong>${h(session.customer.name)}</strong><p>${h(formatPhone(session.customer.phone))}</p></div></div>`}<label class="checkbox" for="other"><input id="other" type="checkbox" ${booking.other ? 'checked' : ''}><span>Estou agendando para outra pessoa</span></label>${booking.other ? `<label>Nome de quem será atendido<input name="attendee" id="attendee" required minlength="2" maxlength="120" autocomplete="off" value="${h(booking.attendee)}" placeholder="Nome da pessoa"></label>` : ''}<p class="fine-print">O horário será conferido novamente ao confirmar. Um segundo agendamento futuro depende da aprovação do barbeiro.</p></section>`;
+  return `<section class="step-panel" aria-labelledby="step-title"><div class="section-heading"><h2 id="step-title" tabindex="-1">Tudo certo para reservar?</h2><span>03 / 03</span></div><div class="review-card"><div>${icon('scissors')}<span><strong>${h(s?.name)}</strong><small>${s?.expected_minutes} min estimados · ${money(s?.price_cents)}</small></span><button class="text-button" data-action="edit-service">Alterar</button></div><div>${icon('user')}<span><strong>Com ${h(professional()?.name || HOUSE.professionals[0].name)}</strong><small>Barbeiro escolhido</small></span><button class="text-button" data-action="edit-service">Alterar</button></div><div>${icon('calendar')}<span><strong>${h(dayLabel(booking.date))}</strong><small>às ${h(timeLabel(booking.start))}</small></span><button class="text-button" data-action="edit-date">Alterar</button></div></div>${!session.user ? '<div class="login-note"><h3>Entre para confirmar seu horário.</h3><p>Seu serviço e horário ficam salvos enquanto você entra na conta.</p></div>' : !session.customer ? `<form id="booking-profile" class="form-stack"><h3>Como podemos falar com você?</h3>${profileFields()}</form>` : `<div class="customer-note">${icon('user')}<div><strong>${h(session.customer.name)}</strong><p>${h(formatPhone(session.customer.phone))}</p></div></div>`}<label class="checkbox" for="other"><input id="other" type="checkbox" ${booking.other ? 'checked' : ''}><span>Estou agendando para outra pessoa</span></label>${booking.other ? `<label>Nome de quem será atendido<input name="attendee" id="attendee" required minlength="2" maxlength="120" autocomplete="off" value="${h(booking.attendee)}" placeholder="Nome da pessoa"></label>` : ''}<p class="fine-print">O horário será conferido novamente ao confirmar. Um segundo agendamento futuro depende da aprovação do barbeiro.</p></section>`;
 }
 function bookingPage() {
-  if (success) return `<section class="success-card" aria-labelledby="success-title"><span class="success-mark">${icon('check')}</span><p class="eyebrow">HORÁRIO RESERVADO</p><h2 id="success-title" tabindex="-1">Seu horário está reservado.</h2><span class="badge ${success.status}">${statusLabel[success.status]}</span><p class="success-detail"><strong>${h(success.service_name)}</strong> com ${h(success.professional_name || 'Diniz')}<br>${h(dayLabel(success.start.slice(0, 10)))} às ${h(timeLabel(success.start))}</p><strong class="success-price">${money(success.price_cents)}</strong><p class="success-pay">Pague na barbearia, Pix, dinheiro ou cartão.</p>${success.status === 'pending' ? '<p class="success-pending">O barbeiro pode recusar esta segunda reserva até o início do atendimento.</p>' : ''}<div class="success-actions"><button class="button" data-action="calendar">${icon('calendar')} Adicionar ao calendário</button><a class="button whatsapp-share" href="${appointmentShareLink(success)}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Compartilhar no WhatsApp</a><button class="button secondary" data-action="history">Ver meus horários</button><button class="text-button" data-action="new">Agendar novamente</button></div></section>`;
-  return `${pageTitle('BARBEARIA TRADICIONAL · DESDE 2016', 'Agende seu próximo<br><span>corte de cabelo.</span>', 'Escolha Diniz ou Alemão, o serviço e o horário. Tradição e cuidado em Lambari.')}${highlightCard()}<div class="flow-progress" aria-label="Etapas do agendamento">${['Serviço', 'Horário', 'Confirmar'].map((label, i) => `<button data-step="${i + 1}" ${i + 1 > step || busy ? 'disabled' : ''} ${i + 1 === step ? 'aria-current="step"' : ''}><span>${i + 1 < step ? icon('check') : `0${i + 1}`}</span>${label}</button>`).join('')}</div><div class="booking-layout"><div>${step > 1 ? `<button class="back text-button" data-action="back">${icon('back')}Voltar</button>` : ''}${errorBox(error)}${step === 1 ? serviceStep() : step === 2 ? slotStep() : confirmStep()}</div>${summary()}</div>`;
+  if (success) return `<section class="success-card" aria-labelledby="success-title"><span class="success-mark">${icon('check')}</span><p class="eyebrow">HORÁRIO RESERVADO</p><h2 id="success-title" tabindex="-1">Seu horário está reservado.</h2><span class="badge ${success.status}">${statusLabel[success.status]}</span><p class="success-detail"><strong>${h(success.service_name)}</strong> com ${h(success.professional_name || HOUSE.professionals[0].name)}<br>${h(dayLabel(success.start.slice(0, 10)))} às ${h(timeLabel(success.start))}</p><strong class="success-price">${money(success.price_cents)}</strong><p class="success-pay">Pague na barbearia, Pix, dinheiro ou cartão.</p>${success.status === 'pending' ? '<p class="success-pending">O barbeiro pode recusar esta segunda reserva até o início do atendimento.</p>' : ''}<div class="success-actions"><button class="button" data-action="calendar">${icon('calendar')} Adicionar ao calendário</button><a class="button whatsapp-share" href="${appointmentShareLink(success)}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Compartilhar no WhatsApp</a><button class="button secondary" data-action="history">Ver meus horários</button><button class="text-button" data-action="new">Agendar novamente</button></div></section>`;
+  return `${pageTitle(`${HOUSE.tagline.toUpperCase()}`, 'Agende seu próximo<br><span>corte de cabelo.</span>', `Escolha ${professionals.map(p => p.name).join(' ou ')}, o serviço e o horário. Tradição e cuidado em ${HOUSE.city}.`)}${highlightCard()}<div class="flow-progress" aria-label="Etapas do agendamento">${['Serviço', 'Horário', 'Confirmar'].map((label, i) => `<button data-step="${i + 1}" ${i + 1 > step || busy ? 'disabled' : ''} ${i + 1 === step ? 'aria-current="step"' : ''}><span>${i + 1 < step ? icon('check') : `0${i + 1}`}</span>${label}</button>`).join('')}</div><div class="booking-layout"><div>${step > 1 ? `<button class="back text-button" data-action="back">${icon('back')}Voltar</button>` : ''}${errorBox(error)}${step === 1 ? serviceStep() : step === 2 ? slotStep() : confirmStep()}</div>${summary()}</div>`;
 }
 const barberWhatsapp = message => {
-  const number = (import.meta.env.VITE_BARBER_WHATSAPP || '5535999030774').replace(/\D/g, '');
+  const number = (import.meta.env.VITE_BARBER_WHATSAPP || HOUSE.whatsapp).replace(/\D/g, '');
   return number ? `https://wa.me/${number}?text=${encodeURIComponent(message)}` : '';
 };
 function privacyPage() {
-  const address = (import.meta.env.VITE_BARBER_ADDRESS || 'R. Afonso de Vilhena Paiva, 200, Campinho, Lambari - MG').trim();
+  const address = (import.meta.env.VITE_BARBER_ADDRESS || HOUSE.address).trim();
   const wa = barberWhatsapp('Olá! Quero falar sobre meus dados pessoais no sistema de agendamento da barbearia.');
   const waDelete = barberWhatsapp('Olá! Quero pedir a exclusão dos meus dados do sistema de agendamento da barbearia.');
   return `${pageTitle('TRANSPARÊNCIA', 'Privacidade.', 'Como a barbearia usa os seus dados neste sistema de agendamento.')}
   <div class="privacy">
     <p class="privacy-updated">Atualizado em 16 de dezembro de 2026.</p>
     <h2>Quem cuida dos dados</h2>
-    <p>A <strong>Diniz Barbearia</strong>${address ? `, ${h(address)}` : ''}, é responsável pelos dados cadastrados neste sistema. Para falar sobre privacidade, use o WhatsApp da barbearia${wa ? ` — <a href="${wa}" target="_blank" rel="noopener noreferrer">chamar no WhatsApp</a>` : ''}.</p>
+    <p>A <strong>${h(HOUSE.name)}</strong>${address ? `, ${h(address)}` : ''}, é responsável pelos dados cadastrados neste sistema. Para falar sobre privacidade, use o WhatsApp da barbearia${wa ? ` — <a href="${wa}" target="_blank" rel="noopener noreferrer">chamar no WhatsApp</a>` : ''}.</p>
     <h2>Quais dados guardamos</h2>
     <ul>
       <li>Seu nome e o e-mail da conta Google usada para entrar;</li>
@@ -184,7 +199,7 @@ function loginPanel(label) {
   return `<section class="empty account-empty"><span>${icon('user')}</span><h2>${h(label)}</h2><p>Entre na sua conta para acompanhar reservas e gerenciar seus dados.</p><button class="button" data-action="login">Entrar na minha conta</button><p class="privacy-link"><a href="#privacidade">Como usamos seus dados</a></p></section>`;
 }
 function historyPage() {
-  return `${pageTitle('SEU TEMPO, ORGANIZADO', 'Meus horários.', 'Todos os seus atendimentos em um só lugar.')}${!session.user ? loginPanel('Seus agendamentos ficam aqui.') : historyLoading ? '<p class="loading" role="status">Buscando seus agendamentos…</p>' : historyError ? `${errorBox(historyError)}${button('Tentar novamente', 'history')}` : !history?.appointments.length ? '<div class="empty"><span>' + icon('calendar') + '</span><h2>Seu próximo visual começa com uma reserva.</h2><p>Escolha um serviço e encontre um horário para você.</p><button class="button" data-action="new">Agendar um atendimento</button></div>' : `<div class="history-list">${history.appointments.map(a => `<article class="appointment"><div class="appointment-date"><strong>${new Date(a.start).toLocaleDateString('pt-BR', { day: '2-digit', timeZone: 'America/Sao_Paulo' })}</strong><span>${new Date(a.start).toLocaleDateString('pt-BR', { month: 'short', timeZone: 'America/Sao_Paulo' }).replace('.', '')}</span></div><div class="appointment-info"><span class="badge ${h(a.status)}">${h(statusLabel[a.status])}</span><h2>${h(a.service_name)}</h2><p>${h(dayLabel(a.start.slice(0, 10)))} · ${h(timeLabel(a.start))} · ${money(a.price_cents)}</p><p>Para ${h(a.attendee)} · com ${h(a.professional_name || 'Diniz')}</p>${a.delay_minutes ? `<p class="warning-text">Possível atraso de ${a.delay_minutes} min.</p>` : ''}${a.change_pending ? '<p class="warning-text">Pedido de alteração aguardando o barbeiro.</p>' : ''}${a.status !== 'cancelled' && !a.change_pending ? `<div class="actions"><button class="button secondary" data-reschedule="${h(a.id)}">Remarcar</button><button class="text-button danger" data-cancel="${h(a.id)}">Cancelar</button></div>` : ''}</div></article>`).join('')}</div>${history.notifications.length ? `<section class="notices"><h2>Atualizações</h2>${history.notifications.slice(0, 5).map(n => `<p>${h(n.message)}</p>`).join('')}</section>` : ''}`}`;
+  return `${pageTitle('SEU TEMPO, ORGANIZADO', 'Meus horários.', 'Todos os seus atendimentos em um só lugar.')}${!session.user ? loginPanel('Seus agendamentos ficam aqui.') : historyLoading ? '<p class="loading" role="status">Buscando seus agendamentos…</p>' : historyError ? `${errorBox(historyError)}${button('Tentar novamente', 'history')}` : !history?.appointments.length ? '<div class="empty"><span>' + icon('calendar') + '</span><h2>Seu próximo visual começa com uma reserva.</h2><p>Escolha um serviço e encontre um horário para você.</p><button class="button" data-action="new">Agendar um atendimento</button></div>' : `<div class="history-list">${history.appointments.map(a => `<article class="appointment"><div class="appointment-date"><strong>${new Date(a.start).toLocaleDateString('pt-BR', { day: '2-digit', timeZone: 'America/Sao_Paulo' })}</strong><span>${new Date(a.start).toLocaleDateString('pt-BR', { month: 'short', timeZone: 'America/Sao_Paulo' }).replace('.', '')}</span></div><div class="appointment-info"><span class="badge ${h(a.status)}">${h(statusLabel[a.status])}</span><h2>${h(a.service_name)}</h2><p>${h(dayLabel(a.start.slice(0, 10)))} · ${h(timeLabel(a.start))} · ${money(a.price_cents)}</p><p>Para ${h(a.attendee)} · com ${h(a.professional_name || HOUSE.professionals[0].name)}</p>${a.delay_minutes ? `<p class="warning-text">Possível atraso de ${a.delay_minutes} min.</p>` : ''}${a.change_pending ? '<p class="warning-text">Pedido de alteração aguardando o barbeiro.</p>' : ''}${a.status !== 'cancelled' && !a.change_pending ? `<div class="actions"><button class="button secondary" data-reschedule="${h(a.id)}">Remarcar</button><button class="text-button danger" data-cancel="${h(a.id)}">Cancelar</button></div>` : ''}</div></article>`).join('')}</div>${history.notifications.length ? `<section class="notices"><h2>Atualizações</h2>${history.notifications.slice(0, 5).map(n => `<p>${h(n.message)}</p>`).join('')}</section>` : ''}`}`;
 }
 function accountPage() {
   return `${pageTitle('DO SEU JEITO', 'Minha conta.', 'Seus dados para a gente cuidar do seu atendimento.')}${errorBox(error)}${!session.user ? loginPanel('Vamos nos conhecer?') : `<div class="account-layout"><form id="account-form" class="panel form-stack"><h2>Dados de contato</h2><p class="account-email">${h(session.user.email)}</p>${profileFields()}<button class="button" ${busy ? 'disabled' : ''} aria-busy="${busy}">${busy ? 'Salvando…' : 'Salvar meus dados'}</button><p class="fine-print">O telefone serve como contato. Entrar na conta não comprova a posse desse número.</p></form><aside class="panel account-options"><h2>Sua experiência</h2><p>Agendamentos, remarcações e avisos ficam disponíveis na sua conta.</p><p>Quer apagar seus dados do sistema? Peça pelo WhatsApp da barbearia${barberWhatsapp('Olá! Quero pedir a exclusão dos meus dados do sistema de agendamento da barbearia.') ? ` — <a href="${barberWhatsapp('Olá! Quero pedir a exclusão dos meus dados do sistema de agendamento da barbearia.')}" target="_blank" rel="noopener noreferrer">pedir exclusão no WhatsApp</a>` : ''}. Atendimentos futuros precisam ser cancelados antes. Entenda em <a href="#privacidade">Privacidade</a>.</p>${session.user.admin ? '<button class="button secondary" data-action="admin">Abrir painel do barbeiro</button>' : ''}<button class="text-button danger" data-action="logout">Sair da minha conta</button></aside></div>`}`;
@@ -196,11 +211,11 @@ function previewBanner() {
 // Rodapé simples da página do cliente. Número, endereço e horário vêm de
 // variáveis de ambiente; sem dado configurado, a parte não aparece.
 function siteFooter() {
-  const number = (import.meta.env.VITE_BARBER_WHATSAPP || '5535999030774').replace(/\D/g, '');
-  const address = (import.meta.env.VITE_BARBER_ADDRESS || 'R. Afonso de Vilhena Paiva, 200, Campinho, Lambari - MG').trim();
-  const hours = (import.meta.env.VITE_BARBER_HOURS || 'Segunda 13h às 19h · Terça a sexta 9h às 19h · Sábado 8h às 17h').trim();
+  const number = (import.meta.env.VITE_BARBER_WHATSAPP || HOUSE.whatsapp).replace(/\D/g, '');
+  const address = (import.meta.env.VITE_BARBER_ADDRESS || HOUSE.address).trim();
+  const hours = (import.meta.env.VITE_BARBER_HOURS || HOUSE.hoursLabel).trim();
   const contact = [address, hours].filter(Boolean).map(h).join('<br>');
-  return `<img class="footer-logo" src="/logo-diniz.png" alt="Diniz Barbearia — barbearia tradicional desde 2016" width="1024" height="1024" loading="lazy">${contact ? `<p class="footer-contact">${contact}</p>` : ''}${number ? `<a class="footer-whatsapp" href="https://wa.me/${number}?text=${encodeURIComponent('Olá! Quero agendar um horário.')}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Nos chame no WhatsApp</a>` : ''}<p class="footer-privacy"><a href="#privacidade">Privacidade e seus dados</a></p>`;
+  return `<img class="footer-logo" src="${HOUSE.logoSmall}" alt="${h(HOUSE.name)} — ${h(HOUSE.tagline.toLowerCase())}" width="256" height="256" loading="lazy">${contact ? `<p class="footer-contact">${contact}</p>` : ''}${number ? `<a class="footer-whatsapp" href="https://wa.me/${number}?text=${encodeURIComponent('Olá! Quero agendar um horário.')}" target="_blank" rel="noopener noreferrer">${icon('whatsapp')} Nos chame no WhatsApp</a>` : ''}<p class="footer-privacy"><a href="#privacidade">Privacidade e seus dados</a></p>`;
 }
 function ensureFooter() {
   let footer = document.querySelector('.site-footer');
@@ -242,7 +257,7 @@ function maybeShowBetaPopup() {
     overlay.className = 'beta-overlay';
     overlay.innerHTML = `<div class="beta-sheet" role="dialog" aria-modal="true" aria-labelledby="beta-title">
       <button type="button" class="beta-close" data-beta-close aria-label="Fechar aviso">×</button>
-      <img class="beta-logo" src="/logo-diniz.png" alt="" width="1024" height="1024">
+      <img class="beta-logo" src="${HOUSE.logoSmall}" alt="" width="256" height="256">
       <span class="beta-badge">VERSÃO DE TESTE</span>
       <h2 id="beta-title">Nosso agendamento online chegou</h2>
       <p>Estamos testando o novo site da barbearia. Agende seu horário por aqui e conte pra gente o que achou. Seu horário vale de verdade.</p>
@@ -302,13 +317,13 @@ function render(focus = false) {
     transitionTimer = setTimeout(() => main.classList.remove('page-enter-forward', 'page-enter-back'), 300);
   }
   if (current === 'agendar' && step === 1 && !success && !reschedule && highlight.status === 'idle') loadHighlight();
-  document.body.classList.toggle('admin-exclusive', isAdmin() && !clientPreview);
+  document.body.classList.toggle('admin-exclusive', (isAdmin() && !clientPreview) || isStaff());
   document.body.classList.toggle('client-preview', previewActive());
   document.querySelectorAll('.desktop-nav a').forEach(a => { if (a.hash === `#${current === 'painel' ? 'conta' : current}`) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   document.body.classList.toggle('has-booking-cta', current === 'agendar' && !success);
   if (current === 'painel') {
-    if (session.user?.admin) { renderAdmin(main, { api, services, today: session.today, ownerName: /^(user|usuário|usuario)$/i.test(session.user.name?.trim() || '') ? '' : session.user.name?.trim().split(/\s+/)[0], refreshServices, onClientPreview: enterClientPreview, onLogout: () => { setClientPreview(false); return logout(); } }); return; }
-    main.innerHTML = `${pageTitle('DINIZ BARBEARIA', 'Painel do barbeiro.', 'Entre com a conta administrativa para acessar a agenda.')}${loginPanel('Acesso do barbeiro')}`;
+    if (session.user?.admin || isStaff()) { renderAdmin(main, { api, services, today: session.today, ownerName: isStaff() ? staffProfessional().name : /^(user|usuário|usuario)$/i.test(session.user.name?.trim() || '') ? '' : session.user.name?.trim().split(/\s+/)[0], staffProfessional: staffProfessional(), refreshServices, onClientPreview: isStaff() ? null : enterClientPreview, onLogout: () => { setClientPreview(false); return logout(); } }); return; }
+    main.innerHTML = `${pageTitle(HOUSE.displayName, 'Painel do barbeiro.', 'Entre com a conta administrativa para acessar a agenda.')}${loginPanel('Acesso do barbeiro')}`;
   } else main.innerHTML = current === 'horarios' ? historyPage() : current === 'conta' ? accountPage() : current === 'privacidade' ? privacyPage() : bookingPage();
   if (previewActive()) main.insertAdjacentHTML('afterbegin', previewBanner());
   if (import.meta.env.MODE === 'qa') main.insertAdjacentHTML('afterbegin', '<p class="qa-banner">Ambiente de teste · dados fictícios</p>');
@@ -383,7 +398,7 @@ function exportCalendar() {
   const a = success;
   const stamp = v => new Date(v).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z/, 'Z');
   const escape = v => v.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, '\\$&');
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//DINIZ BARBEARIA//Agenda//PT-BR', 'BEGIN:VEVENT', `UID:${a.id}@dinizbarbearia`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(a.start)}`, `DTEND:${stamp(a.end)}`, `SUMMARY:${escape(`DINIZ BARBEARIA · ${a.service_name}`)}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${HOUSE.displayName}//Agenda//PT-BR`, 'BEGIN:VEVENT', `UID:${a.id}@dinizbarbearia`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(a.start)}`, `DTEND:${stamp(a.end)}`, `SUMMARY:${escape(`${HOUSE.displayName} · ${a.service_name}`)}`, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
   const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
   const link = document.createElement('a'); link.href = url; link.download = 'diniz-barbearia.ics'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -471,7 +486,7 @@ async function init() {
   } catch (e) {
     const restricted = [401, 403].includes(e.status);
     document.body.classList.toggle('access-locked', restricted);
-    main.innerHTML = `<div class="startup-error">${pageTitle('DINIZ BARBEARIA', restricted ? 'Acesso restrito.' : 'Vamos tentar de novo?', restricted ? 'Esta versão de testes está disponível apenas para a conta autorizada.' : 'Não conseguimos abrir a agenda agora.')}${errorBox(e.message)}<div class="actions"><button class="button" id="retry">Tentar novamente</button><button class="button secondary" id="startup-login">Entrar na conta</button></div></div>`;
+    main.innerHTML = `<div class="startup-error">${pageTitle(HOUSE.displayName, restricted ? 'Acesso restrito.' : 'Vamos tentar de novo?', restricted ? 'Esta versão de testes está disponível apenas para a conta autorizada.' : 'Não conseguimos abrir a agenda agora.')}${errorBox(e.message)}<div class="actions"><button class="button" id="retry">Tentar novamente</button><button class="button secondary" id="startup-login">Entrar na conta</button></div></div>`;
     main.querySelector('#retry').onclick = init;
     main.querySelector('#startup-login').onclick = () => login().catch(e => toast(e.message));
   }

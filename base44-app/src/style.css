@@ -461,3 +461,15 @@ body.panel-dark .professional-filter button[aria-pressed="true"]{background:var(
 }
 body.panel-dark #toast{background:#24211c;color:#fffdf8;border:1px solid var(--gold);pointer-events:none}
 body.panel-dark .eyebrow{color:var(--gold-bright)}
+
+/* Lotes 29/12/2026: equipe/serviços/exceções/comissão no celular. */
+.professional-summary.inactive{opacity:.62}
+.professional-summary .actions{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+.professionals-head .button{white-space:nowrap}
+#commission-report .month-metrics{margin:12px 0}
+#commission-report .management-row{align-items:center}
+@media(max-width:767px){
+  .professionals-head{align-items:flex-start}
+  .professional-summary .actions{margin-left:56px;justify-content:flex-start}
+  #commission-report .month-metrics{grid-template-columns:1fr 1fr}
+}

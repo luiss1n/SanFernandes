@@ -2,6 +2,7 @@
 // serviço com preço da tabela, horários tocáveis e aviso de dia passado.
 // Sem DOM aqui para poder testar isolado; quem monta a tela é o admin.js.
 import { money } from './ui.js';
+import { HOUSE, openingForDay, minutesOf, timeOfMinutes, lastStartFor } from '../supabase/functions/barber/shared/house-config.js';
 
 // Comparação de dias no formato YYYY-MM-DD (fuso de São Paulo já resolvido
 // por quem chama: `today` vem da sessão do servidor).
@@ -36,19 +37,17 @@ export function pastDayWarning(day, today) {
   };
 }
 
-// Grade de inícios da Diniz por dia da semana: seg 13h-18h30,
-// ter-sex 9h-18h30, sáb 8h-16h30, domingo fechado (grade de 30 em 30).
+// Grade de inícios da casa por dia da semana, vinda da configuração
+// única: último início é o fechamento menos a duração do serviço.
 // Usada quando a disponibilidade não responde a lista: dia passado
-// (registro de controle) e serviço sob consulta. O servidor continua
-// validando grade, bloqueio e choque.
-const OPENING = { 0: null, 1: ['13:00', '18:30'], 2: ['09:00', '18:30'], 3: ['09:00', '18:30'], 4: ['09:00', '18:30'], 5: ['09:00', '18:30'], 6: ['08:00', '16:30'] };
-export function gridTimes(day) {
-  const opening = day ? OPENING[new Date(`${day}T12:00:00Z`).getUTCDay()] : OPENING[2];
-  if (!opening) return [];
+// (registro de controle) e serviço sob consulta. Exceção de feriado/
+// folga só o servidor conhece; ele continua validando tudo.
+export function gridTimes(day, durationMinutes = 40) {
+  const opening = day ? openingForDay(day) : HOUSE.opening[2];
+  const last = lastStartFor(opening, durationMinutes);
+  if (!opening || !last) return [];
   const times = [];
-  for (let mins = Number(opening[0].slice(0, 2)) * 60 + Number(opening[0].slice(3)); mins <= Number(opening[1].slice(0, 2)) * 60 + Number(opening[1].slice(3)); mins += 30) {
-    times.push(`${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
-  }
+  for (let mins = minutesOf(opening[0]); mins <= minutesOf(last); mins += 30) times.push(timeOfMinutes(mins));
   return times;
 }
 

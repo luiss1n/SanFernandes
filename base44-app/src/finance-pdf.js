@@ -2,6 +2,7 @@
 // uma página na mão (texto WinAnsi + retângulos dos gráficos). Peso
 // zero no bundle além deste arquivo pequeno.
 import { categoryLabel, flowBars, categoryBars } from './finance.js';
+import { HOUSE } from '../supabase/functions/barber/shared/house-config.js';
 
 const money = value => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format((Number(value) || 0) / 100);
 const esc = text => String(text ?? '')
@@ -18,7 +19,7 @@ export function financePdfBytes(finance, label) {
   const rect = (x, y, w, h, color) => { if (w > 0 && h > 0) ops.push(`${color} rg ${x} ${y} ${w.toFixed(1)} ${h.toFixed(1)} re f`); };
   const GREEN = '0.12 0.48 0.24', BLUE = '0.11 0.31 0.85', GRAY = '0.38 0.38 0.4', LINE = '0.87 0.87 0.86';
 
-  text(48, 792, 20, 'Diniz Barbearia', true);
+  text(48, 792, 20, HOUSE.name, true);
   text(48, 770, 13, `Gestão do mês - ${label || finance.month}`, false, GRAY);
   rect(48, 758, 499, 1, LINE);
 
@@ -73,8 +74,12 @@ export function financePdfBytes(finance, label) {
     y -= 20;
     if (y < 64) break;
   }
-  text(48, 40, 9, 'Gerado pelo painel da Diniz Barbearia.', false, GRAY);
+  text(48, 40, 9, `Gerado pelo painel da ${HOUSE.name}.`, false, GRAY);
 
+  return buildPdf(ops);
+}
+
+function buildPdf(ops) {
   const stream = ops.join('\n');
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -95,4 +100,54 @@ export function financePdfBytes(finance, label) {
   const bytes = new Uint8Array(pdf.length);
   for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
   return bytes;
+}
+
+// PDF do fechamento de comissão de um profissional no período:
+// recebido, comissão, já pago, saldo e os lançamentos um a um.
+export function commissionPdfBytes(report) {
+  if (!report?.professional) return null;
+  const ops = [];
+  const text = (x, y, size, value, bold = false, color = '0.1 0.1 0.1') => {
+    ops.push(`${color} rg BT /${bold ? 'F2' : 'F1'} ${size} Tf ${x} ${y} Td (${esc(value)}) Tj ET`);
+  };
+  const rect = (x, y, w, h, color) => { if (w > 0 && h > 0) ops.push(`${color} rg ${x} ${y} ${w.toFixed(1)} ${h.toFixed(1)} re f`); };
+  const GRAY = '0.38 0.38 0.4', LINE = '0.87 0.87 0.86', GOLD = '0.62 0.48 0.18';
+  const day = value => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`));
+  text(48, 792, 20, HOUSE.name, true);
+  text(48, 770, 13, `Fechamento de comissão - ${report.professional.name} (${report.professional.commission_percent}%)`, false, GRAY);
+  text(48, 752, 11, `Período: ${day(report.from)} a ${day(report.to)}`, false, GRAY);
+  rect(48, 740, 499, 1, LINE);
+  const cards = [
+    ['Recebido no período', report.received_cents],
+    ['Comissão', report.commission_cents],
+    ['Já pago', report.paid_cents],
+    ['Saldo a pagar', report.balance_cents],
+  ];
+  cards.forEach(([name, cents], i) => {
+    const x = 48 + i * 128;
+    text(x, 712, 10, name, false, GRAY);
+    text(x, 690, 16, money(cents), true, i === 3 ? GOLD : '0.1 0.1 0.1');
+  });
+  let y = 652;
+  text(48, y, 13, 'Lançamentos', true); y -= 22;
+  if (!report.entries.length) { text(48, y, 11, 'Nenhum recebimento no período.', false, GRAY); y -= 20; }
+  for (const e of report.entries.slice(0, 22)) {
+    text(48, y, 11, `${day(e.received_date)} · ${e.attendee} · ${e.service_name}`);
+    text(400, y, 11, money(e.received_cents), false, GRAY);
+    text(480, y, 11, money(e.commission_cents), true);
+    y -= 20;
+    if (y < 110) break;
+  }
+  if (report.entries.length > 22) { text(48, y, 10, `E mais ${report.entries.length - 22} lançamentos no painel.`, false, GRAY); y -= 20; }
+  y -= 8;
+  text(48, y, 13, 'Pagamentos da comissão', true); y -= 22;
+  const pays = (report.payments || []).filter(x => x.from === report.from && x.to === report.to);
+  if (!pays.length) { text(48, y, 11, 'Nenhum pagamento registrado neste período.', false, GRAY); y -= 20; }
+  for (const x of pays.slice(0, 6)) {
+    text(48, y, 11, `${day(x.date)}${x.note ? ` · ${x.note}` : ''}`);
+    text(480, y, 11, money(x.amount_cents), true);
+    y -= 20;
+  }
+  text(48, 40, 9, `Gerado pelo painel da ${HOUSE.name}.`, false, GRAY);
+  return buildPdf(ops);
 }

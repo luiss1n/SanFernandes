@@ -1,13 +1,15 @@
-# Headers de cache no Render (configurar uma vez no Dashboard)
+# Headers no Render — Diniz Barbearia (configurar uma vez no Dashboard)
 
-O Render **não** lê arquivo `_headers` (isso é Netlify/Cloudflare Pages).
-Headers de Static Site no Render são definidos no Dashboard do serviço
-(Headers) ou num Blueprint `render.yaml` na raiz do repo. Como o serviço
-atual foi criado pelo Dashboard (com variáveis de ambiente lá), o caminho
-seguro é adicionar as regras no Dashboard, sem adotar Blueprint agora —
-Blueprint reconfiguraria o serviço inteiro e poderia mexer nas variáveis.
+Serviço: Static Site `diniz-barbearia`
+(https://diniz-barbearia.onrender.com), branch `cliente/diniz-barbearia`.
 
-Regras a adicionar (path / name / value):
+O Render **não** lê arquivo `_headers` (isso é Netlify/Cloudflare
+Pages). Headers de Static Site são definidos no Dashboard do serviço
+(Headers) ou num Blueprint `render.yaml`. Como o serviço foi criado
+pelo Dashboard (variáveis de ambiente lá), o caminho seguro é
+adicionar as regras no Dashboard, sem adotar Blueprint agora.
+
+## Cache (atualização rápida e confiável)
 
 | Path | Name | Value |
 |---|---|---|
@@ -16,16 +18,33 @@ Regras a adicionar (path / name / value):
 | `/sw.js` | `Cache-Control` | `no-cache` |
 | `/assets/*` | `Cache-Control` | `public, max-age=31536000, immutable` |
 
-Por quê: hoje o HTML responde `Cache-Control: public, max-age=0,
-s-maxage=300` — a borda (Cloudflare) pode servir HTML de até 5 minutos
-atrás, e é esse HTML que aponta para JS/CSS velhos. Com `no-cache` no
-HTML e no `sw.js`, navegador e borda revalidam sempre; os assets têm hash
-no nome, então cache forte neles é seguro e rápido.
+HTML e service worker sempre revalidam; assets têm hash no nome,
+então cache forte neles é seguro. O verificador de versão do app é a
+segunda camada.
 
-Mesmo sem essas regras, o verificador de versão do app
-(`src/update-check.js`) fura o cache da borda com query única e recarrega
-sozinho em momento seguro. As regras são a segunda camada: quem abre o
-site pela primeira vez no dia já cai na versão atual.
+## Segurança (todas as rotas)
 
-Depois de salvar no Dashboard, conferir com:
-`curl -sI https://san-fernandes.onrender.com/ | grep -i cache-control`
+Adicionar para o path `/*`:
+
+| Name | Value |
+|---|---|
+| `Content-Security-Policy` | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'` |
+| `X-Frame-Options` | `DENY` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` |
+
+A CSP foi desenhada para este app e validada no QA local com os
+mesmos valores (`src/security-headers.js`): scripts/fontes próprios,
+API e login no Supabase, imagens próprias, PDF e backup gerados via
+blob. `style-src 'unsafe-inline'` é necessário porque gráficos usam
+`style="width/height"` calculado; script inline não existe no app.
+
+Depois de salvar no Dashboard, conferir:
+
+```bash
+curl -sI https://diniz-barbearia.onrender.com/ | grep -iE 'cache-control|content-security|x-frame|referrer'
+```
+
+E abrir o site logado uma vez (login Google, painel e um PDF) para
+confirmar que nada quebrou antes de demonstrar.

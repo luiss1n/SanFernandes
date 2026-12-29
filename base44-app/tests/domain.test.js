@@ -33,7 +33,7 @@ test('grade por dia da semana, domingo e horizonte são validados no servidor', 
   assert.equal(monday[0].time, '13:00');
   const saturday = call(s, null, 'availability', { date: '2026-12-12', service_id: 1 }).result.slots;
   assert.equal(saturday[0].time, '08:00');
-  assert.equal(saturday.at(-1).time, '16:30');
+  assert.equal(saturday.at(-1).time, '16:00'); // Cabelo 40min termina até fechar (17h)
   assert.throws(() => call(s, null, 'availability', { date: '2026-02-31', service_id: 1 }), /data/);
 });
 test('horizonte usa meses de calendário e o fuso de São Paulo', () => {

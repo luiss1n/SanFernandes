@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'vite';
 import { seed } from '../supabase/functions/barber/shared/domain.js';
 import { executeWithIdentity as execute } from '../supabase/functions/barber/shared/identity.js';
+import { SECURITY_HEADERS } from '../src/security-headers.js';
 
 // Servidor exclusivo de testes. Não é importado nem compilado na versão publicada.
 const sessions = new Map();
@@ -16,6 +17,7 @@ const store = {
 };
 const vite = await createServer({ mode: 'qa', server: { middlewareMode: true, hmr: false }, appType: 'spa' });
 const server = http.createServer(async (req, res) => {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
   if (req.url !== '/qa/api') { vite.middlewares(req, res); return; }
   res.setHeader('Content-Type', 'application/json');
   let id = req.headers.cookie?.match(/sf_qa=([^;]+)/)?.[1];
@@ -25,7 +27,7 @@ const server = http.createServer(async (req, res) => {
     const { action, data = {} } = JSON.parse(body);
     if (action === 'qaReset') { state = { revision: 0, payload: seed() }; res.end('{}'); return; }
     if (action === 'qaLogin') {
-      sessions.set(id, { id, role: data.admin ? 'admin' : 'user', email: `${id}@example.test`, full_name: 'Cliente de teste' });
+      sessions.set(id, { id, role: data.admin ? 'admin' : 'user', email: data.email || `${id}@example.test`, email_verified: Boolean(data.email), full_name: data.name || 'Cliente de teste' });
       res.end('{}'); return;
     }
     if (action === 'qaLogout') { sessions.set(id, null); res.end('{}'); return; }

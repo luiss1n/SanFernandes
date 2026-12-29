@@ -8,6 +8,7 @@ export const EXPENSE_CATEGORY_LABELS = {
   product: 'Produto',
   rent: 'Aluguel',
   personal: 'Pessoal',
+  commission: 'Comissão',
   other: 'Outro',
   // Legado: gasto antigo continua com nome certo, sem virar botão novo.
   energy: 'Energia',

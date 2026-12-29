@@ -6,10 +6,11 @@ import { reminderLink, comebackLink, monthShareLink } from './whatsapp.js';
 import { newBookings, increasedWeekDays, shouldDeferPanelRefresh, mergeWeekBaseline, panelRefreshDue, panelBusyStuck, PANEL_WATCHDOG_MS, PANEL_FETCH_TIMEOUT_MS, weekBars, SOUND_KEY, THEME_KEY, soundEnabled, darkEnabled, createAlertSoundPlayer, soundButtonLabel } from './panel-live.js';
 import { isPastDay, consultationFieldsVisible, manualSubmitLabel, pastDayWarning, gridTimes, groupTimes } from './manual-booking.js';
 import { EXPENSE_CATEGORY_LABELS, EXPENSE_CATEGORY_BUTTONS, categoryLabel, flowBars, categoryBars, comparisonView, dueAlertText, panelSeason } from './finance.js';
-import { financePdfBytes } from './finance-pdf.js';
+import { financePdfBytes, commissionPdfBytes } from './finance-pdf.js';
+import { HOUSE } from '../supabase/functions/barber/shared/house-config.js';
 import { shouldCompleteSwipe, swipeOffset, isHorizontalSwipe, canSwipeComplete, canUndoComplete, UNDO_MS } from './swipe-complete.js';
 
-let day, version = 0, professionalFilter = 'all';
+let day, version = 0, professionalFilter = 'all', staffMode = null;
 const paymentKeys = new Map();
 // Painel vivo (itens 4 e 8): linha de base da primeira carga, IDs já
 // avisados, última semana lida e timer único de atualização silenciosa.
@@ -176,27 +177,41 @@ const dayMethods = byMethod => byMethod && typeof byMethod === 'object'
 function professionalsSection(data) {
   const pros = Array.isArray(data.professionals) ? data.professionals : [];
   if (!pros.length) return '';
-  return `<section class="panel professionals-panel"><div class="professionals-head"><div><p class="eyebrow">EQUIPE</p><h2>Diniz e Alemão</h2></div><div class="professional-filter" role="group" aria-label="Filtrar agenda por barbeiro"><button type="button" data-professional-filter="all" aria-pressed="${professionalFilter === 'all'}">Todos</button>${pros.map(pro => `<button type="button" data-professional-filter="${h(pro.id)}" aria-pressed="${professionalFilter === pro.id}">${h(pro.name)}</button>`).join('')}</div></div><div class="professional-grid">${pros.map(pro => `<article class="professional-summary"><span class="professional-initial">${h(pro.name.slice(0, 1))}</span><div><strong>${h(pro.name)}</strong><p>${pro.day_appointments} ${pro.day_appointments === 1 ? 'atendimento' : 'atendimentos'} no dia · ${pro.month_completed} ${pro.month_completed === 1 ? 'concluído' : 'concluídos'} no mês</p><p>Recebido no mês <b>${money(pro.month_received_cents)}</b></p><p>Comissão (${pro.commission_percent}%) <b>${money(pro.month_commission_cents)}</b></p></div><button class="text-button" data-professional-edit="${h(pro.id)}">Editar comissão</button></article>`).join('')}</div><p class="fine-print">Percentuais de comissão provisórios para demonstração, até confirmar o combinado da casa.</p></section>`;
+  const active = pros.filter(pro => pro.active !== false);
+  const title = staffMode ? 'Minha agenda' : pros.map(pro => pro.name).join(' e ');
+  return `<section class="panel professionals-panel"><div class="professionals-head"><div><p class="eyebrow">EQUIPE</p><h2>${h(title)}</h2></div>${staffMode ? '' : `<div class="professional-filter" role="group" aria-label="Filtrar agenda por barbeiro"><button type="button" data-professional-filter="all" aria-pressed="${professionalFilter === 'all'}">Todos</button>${active.map(pro => `<button type="button" data-professional-filter="${h(pro.id)}" aria-pressed="${professionalFilter === pro.id}">${h(pro.name)}</button>`).join('')}</div><button type="button" class="button secondary" id="professional-new">+ Novo barbeiro</button>`}</div><div class="professional-grid">${pros.map(pro => `<article class="professional-summary${pro.active === false ? ' inactive' : ''}"><span class="professional-initial">${h(pro.name.slice(0, 1))}</span><div><strong>${h(pro.name)}${pro.active === false ? ' · desativado' : ''}</strong><p>${pro.day_appointments} ${pro.day_appointments === 1 ? 'atendimento' : 'atendimentos'} no dia · ${pro.month_completed} ${pro.month_completed === 1 ? 'concluído' : 'concluídos'} no mês</p><p>Recebido no mês <b>${money(pro.month_received_cents)}</b></p><p>Comissão (${pro.commission_percent}%) <b>${money(pro.month_commission_cents)}</b></p>${!staffMode && pro.login_email ? `<p>Login: ${h(pro.login_email)}</p>` : ''}</div><div class="actions">${staffMode ? '' : `<button class="text-button" data-professional-edit="${h(pro.id)}">Editar</button>`}<button class="text-button" data-commission="${h(pro.id)}">Fechamento</button></div></article>`).join('')}</div>${staffMode ? '' : '<p class="fine-print">Percentuais de comissão provisórios para demonstração, até confirmar o combinado da casa. O login do barbeiro é o e-mail Google dele: ele entra e vê só a própria agenda e comissão.</p>'}</section>`;
+}
+function exceptionsSection(data) {
+  const list = Array.isArray(data.schedule_exceptions) ? data.schedule_exceptions : [];
+  const pros = Array.isArray(data.professionals) ? data.professionals : [];
+  const nameOf = id => pros.find(pro => pro.id === id)?.name || 'Casa toda';
+  const rows = list.map(e => `<div class="management-row"><div><strong>${h(dayLabel(e.date))} · ${e.professional_id ? h(nameOf(e.professional_id)) : 'Casa toda'}</strong><p>${e.closed ? 'Fechado o dia todo' : `Horário especial: ${h(e.open)} às ${h(e.close)}`}${e.reason ? ` · ${h(e.reason)}` : ''}</p></div>${staffMode ? '' : `<div class="actions"><button class="text-button" data-exception-edit="${h(e.id)}">Editar</button><button class="text-button danger" data-exception-delete="${h(e.id)}">Remover</button></div>`}</div>`).join('');
+  return `<details class="panel" data-details-key="exceptions"><summary>Feriados e folgas (${list.length})</summary>${rows || '<p>Nenhum feriado ou folga programado. Horário normal valendo.</p>'}${staffMode ? '' : '<button type="button" class="button secondary" id="exception-new">+ Programar feriado ou folga</button>'}</details>`;
+}
+function servicesSection(data) {
+  const list = Array.isArray(data.services) ? data.services : [];
+  return `<details class="panel" data-details-key="services"><summary>Serviços e preços</summary>${list.map(sv => `<div class="management-row"><div><strong>${h(sv.name)}${sv.active === false ? ' · desativado' : ''}</strong><p>${sv.consultation ? 'Sob consulta' : `${sv.price_from ? 'a partir de ' : ''}${money(sv.price_cents)} · Reserva ${sv.reserved_minutes} min · Estimativa ${sv.expected_minutes} min`}</p></div>${staffMode ? '' : `<button class="text-button" data-service-edit="${sv.id}">Editar serviço</button>`}</div>`).join('')}${staffMode ? '' : '<button type="button" class="button secondary" id="service-new">+ Novo serviço</button>'}</details>`;
 }
 // Cartão do atendimento. Ativo (confirmado/pendente) ganha o gesto
 // A+C: arrastar pra direita revela o fundo verde e conclui; o botão
 // Concluir continua sendo o caminho principal.
 const appointmentCard = a => {
-  const inner = `<div class="admin-time">${h(timeLabel(a.start))}<small>${h(timeLabel(a.end))}</small></div><div class="appointment-info"><span class="badge ${h(a.status)}">${h(statusLabel[a.status])}</span><h2>${h(a.attendee)}</h2><p>${h(a.service_name)} · com <b>${h(a.professional_name || 'Diniz')}</b> · ${h(formatPhone(a.phone))}</p><p>${money(a.price_cents)} · Recebido ${money(a.paid_cents)}${a.delay_minutes ? ` · Atraso ${a.delay_minutes} min` : ''}</p><div class="actions">${['confirmed', 'pending'].includes(a.status) ? `<button class="button secondary" data-admin="complete" data-id="${a.id}">Concluir</button><button class="text-button" data-admin="no_show" data-id="${a.id}">Marcar falta</button>${waButton(reminderLink(a), 'Lembrar no WhatsApp')}` : ''}${a.status === 'pending' ? `<button class="button secondary" data-admin="approve" data-id="${a.id}">Aprovar reserva</button><button class="text-button danger" data-admin="refuse" data-id="${a.id}">Recusar reserva</button>` : ''}${a.status !== 'cancelled' ? `<button class="button secondary" data-payment="${a.id}">Registrar pagamento</button>` : ''}${['confirmed', 'pending'].includes(a.status) ? `<button class="text-button" data-delay="${a.id}">Informar atraso</button><button class="text-button" data-price="${a.id}">Ajustar valor</button>` : ''}${a.status !== 'cancelled' ? `<button class="text-button danger" data-admin="cancel" data-id="${a.id}">Cancelar</button>` : ''}</div></div>`;
+  const inner = `<div class="admin-time">${h(timeLabel(a.start))}<small>${h(timeLabel(a.end))}</small></div><div class="appointment-info"><span class="badge ${h(a.status)}">${h(statusLabel[a.status])}</span><h2>${h(a.attendee)}</h2><p>${h(a.service_name)} · com <b>${h(a.professional_name || HOUSE.professionals[0].name)}</b> · ${h(formatPhone(a.phone))}</p><p>${money(a.price_cents)} · Recebido ${money(a.paid_cents)}${a.delay_minutes ? ` · Atraso ${a.delay_minutes} min` : ''}</p><div class="actions">${['confirmed', 'pending'].includes(a.status) ? `<button class="button secondary" data-admin="complete" data-id="${a.id}">Concluir</button><button class="text-button" data-admin="no_show" data-id="${a.id}">Marcar falta</button>${waButton(reminderLink(a), 'Lembrar no WhatsApp')}` : ''}${a.status === 'pending' ? `<button class="button secondary" data-admin="approve" data-id="${a.id}">Aprovar reserva</button><button class="text-button danger" data-admin="refuse" data-id="${a.id}">Recusar reserva</button>` : ''}${a.status !== 'cancelled' ? `<button class="button secondary" data-payment="${a.id}">Registrar pagamento</button>` : ''}${!staffMode && ['confirmed', 'pending'].includes(a.status) ? `<button class="text-button" data-delay="${a.id}">Informar atraso</button><button class="text-button" data-price="${a.id}">Ajustar valor</button>` : ''}${a.status !== 'cancelled' ? `<button class="text-button danger" data-admin="cancel" data-id="${a.id}">Cancelar</button>` : ''}</div></div>`;
   if (!canSwipeComplete(a.status)) return `<article class="admin-appointment">${inner}</article>`;
   return `<div class="swipe-wrap"><div class="swipe-bg" aria-hidden="true"><span>Concluir ✓</span></div><article class="admin-appointment swipe-card" data-swipe-complete="${a.id}">${inner}</article></div>`;
 };
 
-export async function renderAdmin(root, { api, services, today, ownerName, refreshServices, onClientPreview, onLogout }, { silent = false } = {}) {
+export async function renderAdmin(root, { api, services, today, ownerName, staffProfessional = null, refreshServices, onClientPreview, onLogout }, { silent = false } = {}) {
+  staffMode = staffProfessional;
   day ||= today;
   if (!liveBaselineAt) { liveBaselineAt = Date.now(); persistLiveState(); }
-  liveContext = { root, api, services, today, ownerName, refreshServices, onClientPreview, onLogout };
+  liveContext = { root, api, services, today, ownerName, staffProfessional, refreshServices, onClientPreview, onLogout };
   applyPanelTheme();
   startPanelLive();
   const request = ++version;
   const preservedBefore = root.querySelector('.admin-heading') ? { scrollY: window.scrollY, search: root.querySelector('#customer-search')?.value || '', searchFocused: document.activeElement?.id === 'customer-search', openDetails: Object.fromEntries([...root.querySelectorAll('details[data-details-key]')].map(d => [d.dataset.detailsKey, d.open])) } : null;
   if (!silent && !preservedBefore) root.innerHTML = '<p class="loading" role="status">Abrindo a agenda do barbeiro…</p>';
-  const refresh = () => renderAdmin(root, { api, services, today, ownerName, refreshServices, onClientPreview, onLogout });
+  const refresh = () => renderAdmin(root, { api, services, today, ownerName, staffProfessional, refreshServices, onClientPreview, onLogout });
   const soundState = soundButtonState();
   const topActions = `<div class="admin-top-actions"><button type="button" class="button secondary" id="panel-sound" aria-pressed="${soundState.enabled && soundState.unlocked}">${soundState.label}</button><button type="button" class="button secondary" id="panel-theme" aria-pressed="${darkEnabled(pref(THEME_KEY))}">${darkEnabled(pref(THEME_KEY)) ? 'Modo claro' : 'Modo escuro'}</button>${onClientPreview ? '<button type="button" class="button secondary" id="client-preview">Ver como cliente</button>' : ''}${onLogout ? '<button type="button" class="text-button danger" id="admin-logout">Sair</button>' : ''}</div>`;
   const bindTopActions = () => {
@@ -208,12 +223,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
         updateSoundButton();
         return;
       }
-      // Ligar (ou ativar pela primeira vez) destrava dentro do clique e
-      // toca o bipe de teste: é a prova audível de que o próximo aviso
-      // de reserva nova vai sair.
       setPref(SOUND_KEY, 'on');
-      // activate() agenda o bipe ainda dentro do clique (exigência do
-      // iOS); await antes dos tons sairia mudo no iPhone.
       const running = await alertSound.activate();
       updateSoundButton();
       if (!running) toast('Som ainda não destravou. Toque de novo em Ativar som e confira a chave do silencioso do iPhone.');
@@ -228,12 +238,11 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
     const next = nextAppointment(data.appointments);
     if (!next) return '';
     try { if (sessionStorage.getItem('sf-next-dismissed') === next.id) return ''; } catch {}
-    return `<section class="next-card" aria-label="Próximo atendimento"><button type="button" class="next-close" data-next-dismiss="${next.id}" aria-label="Fechar aviso do próximo atendimento">×</button><p class="eyebrow">PRÓXIMO ATENDIMENTO</p><strong class="next-hour">${h(timeLabel(next.start))}</strong><p class="next-who"><b>${h(next.attendee)}</b> · ${h(next.service_name)} com ${h(next.professional_name || 'Diniz')} · ${money(next.price_cents)}</p><span class="next-pill">${h(countdownLabel(next))}</span><div class="next-actions"><button class="button" data-admin="complete" data-id="${next.id}">Concluir</button><button class="button secondary" data-admin="no_show" data-id="${next.id}">Marcar falta</button>${waButton(reminderLink(next), 'Lembrar no WhatsApp', 'wa-on-dark')}</div></section>`;
+    return `<section class="next-card" aria-label="Próximo atendimento"><button type="button" class="next-close" data-next-dismiss="${next.id}" aria-label="Fechar aviso do próximo atendimento">×</button><p class="eyebrow">PRÓXIMO ATENDIMENTO</p><strong class="next-hour">${h(timeLabel(next.start))}</strong><p class="next-who"><b>${h(next.attendee)}</b> · ${h(next.service_name)} com ${h(next.professional_name || HOUSE.professionals[0].name)} · ${money(next.price_cents)}</p><span class="next-pill">${h(countdownLabel(next))}</span><div class="next-actions"><button class="button" data-admin="complete" data-id="${next.id}">Concluir</button><button class="button secondary" data-admin="no_show" data-id="${next.id}">Marcar falta</button>${waButton(reminderLink(next), 'Lembrar no WhatsApp', 'wa-on-dark')}</div></section>`;
   };
   try {
     const data = await api('adminAgenda', { date: day }, silent ? { timeoutMs: PANEL_FETCH_TIMEOUT_MS } : {});
     if (request !== version || location.hash !== '#painel') return;
-    // Detecção de reserva nova (item 4) antes de trocar a tela.
     let fresh = newBookings(data.appointments, { baselineAt: liveBaselineAt, alertedIds: liveAlerted });
     const increased = increasedWeekDays(liveWeek, data.week).filter(d => d !== day);
     const failedDays = [];
@@ -241,7 +250,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       try {
         const other = await api('adminAgenda', { date: otherDay }, silent ? { timeoutMs: PANEL_FETCH_TIMEOUT_MS } : {});
         fresh = fresh.concat(newBookings(other.appointments, { baselineAt: liveBaselineAt, alertedIds: liveAlerted }));
-      } catch { failedDays.push(otherDay); /* base daquele dia não avança: próximo ciclo tenta de novo */ }
+      } catch { failedDays.push(otherDay); }
     }
     liveWeek = mergeWeekBaseline(liveWeek, data.week, failedDays);
     fresh = fresh.filter((a, i) => fresh.findIndex(b => b.id === a.id) === i);
@@ -251,14 +260,11 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       void alertSound.play(); vibrateAlert();
     }
     const preserved = preservedBefore;
-    root.innerHTML = `<div class="page-heading admin-heading"><div><p class="eyebrow">PAINEL DO BARBEIRO</p><h1 tabindex="-1">${h(greeting())}${ownerName ? `, ${h(ownerName)}` : ''}</h1><p class="subtitle">${h(dayLabel(day))} · DINIZ BARBEARIA</p></div>${topActions}</div>${liveAlerts.length ? `<div class="live-alerts">${liveAlerts.map(a => `<section class="live-alert" role="status"><div><strong>Reserva nova</strong><p>${h(a.attendee)} · ${h(a.service_name)} com ${h(a.professional_name || 'Diniz')} · ${h(dayLabel(a.start.slice(0, 10)))} às ${h(timeLabel(a.start))}</p></div><button type="button" class="live-alert-close" data-live-dismiss="${h(a.id)}" aria-label="Fechar aviso de reserva nova">×</button></section>`).join('')}</div>` : ''}${panelSeason(today).billsFirst ? financeSection(data.finance, today) : ''}${professionalsSection(data)}${nextCard(data)}${weekStrip(data.week, day, today)}${weekChart(data.week, day, today)}<div class="admin-toolbar"><label>Dia da agenda<input type="date" id="admin-date" value="${day}"></label><button class="button" id="manual">Novo atendimento</button><button class="button secondary" id="block">Bloquear período</button><button class="button secondary" id="backup">Exportar backup</button></div><div class="metrics"><article><span>Recebido no dia</span><strong>${money(data.received_cents)}</strong><small>Movimentos pela data do pagamento</small>${dayMethods(data.day_by_method)}</article><article><span>A receber</span><strong>${money(data.due_cents)}</strong><small>Atendimentos concluídos deste dia</small></article><article><span>Atendimentos</span><strong>${data.appointments.filter(a => a.status !== 'cancelled').length}</strong><small>Reservas ativas e atendimentos do dia</small></article></div>${monthSection(data.month)}${panelSeason(today).billsFirst ? '' : financeSection(data.finance, today)}<p id="admin-error" class="error" role="alert"></p><div class="admin-list">${data.appointments.filter(a => professionalFilter === 'all' || (a.professional_id || 'diniz') === professionalFilter).length ? data.appointments.filter(a => professionalFilter === 'all' || (a.professional_id || 'diniz') === professionalFilter).map(appointmentCard).join('') : '<div class="empty"><span>' + icon('calendar') + '</span><h2>Agenda livre por aqui.</h2><p>As reservas deste dia aparecem aqui.</p></div>'}</div>${data.blocks.length ? `<section class="panel"><h2>Períodos bloqueados</h2>${data.blocks.map(b => `<div class="management-row"><div><strong>${h(timeLabel(b.start))}–${h(timeLabel(b.end))}</strong><p>${h(b.reason)}</p></div><button class="text-button" data-unblock="${b.id}">Liberar</button></div>`).join('')}</section>` : ''}${data.requests.length ? `<section class="panel"><h2>Pedidos de alteração</h2>${data.requests.map(r => `<div class="management-row"><div><strong>${h(r.appointment.attendee)}</strong><p>${r.action === 'cancel' ? 'Cancelar atendimento' : `Remarcar para ${h(dayLabel(r.start.slice(0, 10)))} às ${h(timeLabel(r.start))}`}</p></div><div class="actions"><button class="button secondary" data-decide="${r.id}" data-approve="true">Aprovar pedido</button><button class="text-button danger" data-decide="${r.id}" data-approve="false">Recusar pedido</button></div></div>`).join('')}</section>` : ''}<details class="panel" data-details-key="services"><summary>Serviços e preços</summary>${data.services.filter(s => !s.consultation).map(s => `<div class="management-row"><div><strong>${h(s.name)}</strong><p>${money(s.price_cents)} · Reserva ${s.reserved_minutes} min · Estimativa ${s.expected_minutes} min</p></div><button class="text-button" data-service-edit="${s.id}">Editar serviço</button></div>`).join('')}</details>${awaySection(data.away_customers)}<details class="panel" data-details-key="customers"><summary>Clientes</summary>${data.customers.length ? `<div class="customer-search"><input type="search" id="customer-search" placeholder="Buscar por nome ou telefone" aria-label="Buscar cliente por nome, telefone ou e-mail" autocomplete="off"><p class="customer-count" id="customer-count" role="status">${customerCount(data.customers.length, data.customers.length)}</p></div><div id="customer-list">${data.customers.map(customerRow).join('')}</div>` : '<p>Nenhum cliente cadastrado.</p>'}</details>`;
+    const visibleAppointments = data.appointments.filter(a => professionalFilter === 'all' || (a.professional_id || 'diniz') === professionalFilter);
+    const customersSection = staffMode ? '' : `<details class="panel" data-details-key="customers"><summary>Clientes</summary>${data.customers.length ? `<div class="customer-search"><input type="search" id="customer-search" placeholder="Buscar por nome ou telefone" aria-label="Buscar cliente por nome, telefone ou e-mail" autocomplete="off"><p class="customer-count" id="customer-count" role="status">${customerCount(data.customers.length, data.customers.length)}</p></div><div id="customer-list">${data.customers.map(customerRow).join('')}</div>` : '<p>Nenhum cliente cadastrado.</p>'}</details>`;
+    root.innerHTML = `<div class="page-heading admin-heading"><div><p class="eyebrow">${staffMode ? 'MINHA AGENDA' : 'PAINEL DO BARBEIRO'}</p><h1 tabindex="-1">${h(greeting())}${ownerName ? `, ${h(ownerName)}` : ''}</h1><p class="subtitle">${h(dayLabel(day))} · ${h(HOUSE.displayName)}</p></div>${topActions}</div>${liveAlerts.length ? `<div class="live-alerts">${liveAlerts.map(a => `<section class="live-alert" role="status"><div><strong>Reserva nova</strong><p>${h(a.attendee)} · ${h(a.service_name)} com ${h(a.professional_name || HOUSE.professionals[0].name)} · ${h(dayLabel(a.start.slice(0, 10)))} às ${h(timeLabel(a.start))}</p></div><button type="button" class="live-alert-close" data-live-dismiss="${h(a.id)}" aria-label="Fechar aviso de reserva nova">×</button></section>`).join('')}</div>` : ''}${!staffMode && panelSeason(today).billsFirst ? financeSection(data.finance, today) : ''}${professionalsSection(data)}${nextCard(data)}${weekStrip(data.week, day, today)}${weekChart(data.week, day, today)}<div class="admin-toolbar"><label>Dia da agenda<input type="date" id="admin-date" value="${day}"></label><button class="button" id="manual">Novo atendimento</button>${staffMode ? '' : '<button class="button secondary" id="block">Bloquear período</button><button class="button secondary" id="backup">Exportar backup</button><button class="button secondary" id="restore">Restaurar backup</button>'}</div><div class="metrics"><article><span>Recebido no dia</span><strong>${money(data.received_cents)}</strong><small>Movimentos pela data do pagamento</small>${dayMethods(data.day_by_method)}</article><article><span>A receber</span><strong>${money(data.due_cents)}</strong><small>Atendimentos concluídos deste dia</small></article><article><span>Atendimentos</span><strong>${data.appointments.filter(a => a.status !== 'cancelled').length}</strong><small>Reservas ativas e atendimentos do dia</small></article></div>${staffMode ? '' : monthSection(data.month)}${!staffMode && !panelSeason(today).billsFirst ? financeSection(data.finance, today) : ''}<p id="admin-error" class="error" role="alert"></p><div class="admin-list">${visibleAppointments.length ? visibleAppointments.map(appointmentCard).join('') : '<div class="empty"><span>' + icon('calendar') + '</span><h2>Agenda livre por aqui.</h2><p>As reservas deste dia aparecem aqui.</p></div>'}</div>${data.blocks.length ? `<section class="panel"><h2>Períodos bloqueados</h2>${data.blocks.map(b => `<div class="management-row"><div><strong>${h(timeLabel(b.start))}–${h(timeLabel(b.end))}</strong><p>${h(b.reason)}</p></div>${staffMode ? '' : `<button class="text-button" data-unblock="${b.id}">Liberar</button>`}</div>`).join('')}</section>` : ''}${data.requests.length ? `<section class="panel"><h2>Pedidos de alteração</h2>${data.requests.map(r => `<div class="management-row"><div><strong>${h(r.appointment.attendee)}</strong><p>${r.action === 'cancel' ? 'Cancelar atendimento' : `Remarcar para ${h(dayLabel(r.start.slice(0, 10)))} às ${h(timeLabel(r.start))}`}</p></div><div class="actions"><button class="button secondary" data-decide="${r.id}" data-approve="true">Aprovar pedido</button><button class="text-button danger" data-decide="${r.id}" data-approve="false">Recusar pedido</button></div></div>`).join('')}</section>` : ''}${servicesSection(data)}${exceptionsSection(data)}${staffMode ? '' : awaySection(data.away_customers)}${customersSection}`;
     bindTopActions();
     root.querySelectorAll('[data-professional-filter]').forEach(el => el.onclick = () => { professionalFilter = el.dataset.professionalFilter; refresh(); });
-    root.querySelectorAll('[data-professional-edit]').forEach(el => el.onclick = () => {
-      const pro = (data.professionals || []).find(x => x.id === el.dataset.professionalEdit);
-      if (!pro) return;
-      modal(`Comissão de ${pro.name}`, `<div class="form-stack"><label>Nome<input name="name" value="${h(pro.name)}" required maxlength="120"></label><label>Comissão sobre o recebido, em %<input name="commission_percent" type="number" min="0" max="100" step="1" value="${pro.commission_percent}" required></label><button class="button" type="submit">Salvar profissional</button></div>`, values => act('adminProfessionalSave', { id: pro.id, name: values.get('name'), commission_percent: Number(values.get('commission_percent')) }));
-    });
     root.querySelectorAll('[data-live-dismiss]').forEach(el => el.onclick = () => { liveAlerts = liveAlerts.filter(a => a.id !== el.dataset.liveDismiss); el.closest('.live-alert')?.remove(); });
     if (preserved) {
       const searchInput = root.querySelector('#customer-search');
@@ -282,7 +288,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
     };
     const completeWithUndo = async a => {
       if (new Date(a.start).getTime() > Date.now()) {
-        modal('Concluir atendimento futuro?', `<p>${h(a.attendee)} · ${h(a.service_name)} com ${h(a.professional_name || 'Diniz')}</p><p>Esse atendimento está marcado para ${h(dayLabel(a.start.slice(0, 10)))} às ${h(timeLabel(a.start))}, ainda no futuro. Quer concluir mesmo assim?</p><button class="button" type="submit">Concluir mesmo assim</button>`, async () => { await api('adminChange', { id: a.id, action: 'complete' }); showUndo(a); toast('Atendimento concluído.'); await refresh(); });
+        modal('Concluir atendimento futuro?', `<p>${h(a.attendee)} · ${h(a.service_name)} com ${h(a.professional_name || HOUSE.professionals[0].name)}</p><p>Esse atendimento está marcado para ${h(dayLabel(a.start.slice(0, 10)))} às ${h(timeLabel(a.start))}, ainda no futuro. Quer concluir mesmo assim?</p><button class="button" type="submit">Concluir mesmo assim</button>`, async () => { await api('adminChange', { id: a.id, action: 'complete' }); showUndo(a); toast('Atendimento concluído.'); await refresh(); });
         return;
       }
       await api('adminChange', { id: a.id, action: 'complete' });
@@ -364,7 +370,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
     guarded('[data-admin]', el => {
       const a = data.appointments.find(a => a.id === el.dataset.id), action = el.dataset.admin;
       if (['cancel', 'refuse', 'no_show'].includes(action)) {
-        modal(action === 'no_show' ? 'Registrar falta neste atendimento?' : 'Cancelar este agendamento?', `<p>${h(a.attendee)} · ${h(a.service_name)} com ${h(a.professional_name || 'Diniz')} · ${h(timeLabel(a.start))}</p><button class="button danger-fill" type="submit">${action === 'no_show' ? 'Registrar falta' : 'Cancelar agendamento'}</button>`, () => act('adminChange', { id: a.id, action }));
+        modal(action === 'no_show' ? 'Registrar falta neste atendimento?' : 'Cancelar este agendamento?', `<p>${h(a.attendee)} · ${h(a.service_name)} com ${h(a.professional_name || HOUSE.professionals[0].name)} · ${h(timeLabel(a.start))}</p><button class="button danger-fill" type="submit">${action === 'no_show' ? 'Registrar falta' : 'Cancelar agendamento'}</button>`, () => act('adminChange', { id: a.id, action }));
       } else if (action === 'complete') return completeWithUndo(a);
       else return act('adminChange', { id: a.id, action });
     });
@@ -388,10 +394,10 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       // aparecem para serviço sob consulta.
       let key = crypto.randomUUID();
       const catalog = services.filter(sv => sv.active !== false);
-      const state = { professionalId: professionalFilter === 'all' ? 'diniz' : professionalFilter, serviceId: catalog[0]?.id, day, time: '', custom: false, pastConfirmedFor: null, slotsToken: 0 };
+      const state = { professionalId: staffMode?.id || (professionalFilter === 'all' ? (data.professionals.find(pro => pro.active !== false)?.id || HOUSE.professionals[0].id) : professionalFilter), serviceId: catalog[0]?.id, day, time: '', custom: false, pastConfirmedFor: null, slotsToken: 0 };
       const serviceOf = () => catalog.find(sv => sv.id === state.serviceId);
       const dayText = value => `${new Intl.DateTimeFormat('pt-BR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`))}, ${dayLabel(value)}`;
-      modal('Novo atendimento', `<div class="form-stack manual-form"><label>Nome de quem será atendido<input name="attendee" minlength="2" maxlength="120" required autocomplete="off"></label><label>Telefone com DDD<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="(35) 99999-9999" required></label><fieldset class="manual-group"><legend>Barbeiro</legend><div class="professional-picker">${(data.professionals||[]).map(pro=>`<button type="button" class="professional-card ${state.professionalId===pro.id?'selected':''}" data-manual-professional="${h(pro.id)}" aria-pressed="${state.professionalId===pro.id}"><span class="professional-initial">${h(pro.name.slice(0,1))}</span><span><strong>${h(pro.name)}</strong><small>Barbeiro</small></span></button>`).join('')}</div></fieldset><fieldset class="manual-group"><legend>Serviço</legend><div class="manual-services">${catalog.map(sv => `<button type="button" class="manual-service" data-manual-service="${sv.id}" aria-pressed="${sv.id === state.serviceId}"><span class="manual-service-name">${h(sv.name)}<small>${sv.consultation ? 'valor combinado na hora' : `${sv.reserved_minutes} min reservados`}</small></span><strong>${sv.consultation ? 'sob consulta' : money(sv.price_cents)}</strong></button>`).join('')}</div></fieldset><div id="manual-consultation" hidden><p class="field-note">Serviço sob consulta: informe o valor e a duração combinados.</p><div class="manual-consultation-fields"><label>Valor combinado, em reais<input name="price" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></label><label>Duração combinada, em minutos<input name="duration" type="number" min="15" max="480" step="15" inputmode="numeric"></label></div></div><div class="manual-group"><span class="manual-legend">Dia</span><label class="date-button manual-date"><span class="date-button-face">${icon('calendar')}<span id="manual-day-label">${h(dayText(state.day))}</span><span class="date-button-chevron" aria-hidden="true">${icon('back')}</span></span><input type="date" id="manual-date" aria-label="Escolher o dia" value="${state.day}"></label><div id="manual-past-warning"></div></div><div class="manual-group"><span class="manual-legend" id="manual-slots-legend">Horários livres</span><div id="manual-slots" aria-live="polite"></div><button type="button" class="text-button manual-custom-toggle" id="manual-custom-toggle" aria-expanded="false">Outro horário</button><label id="manual-custom" hidden>Horário do encaixe<input type="time" id="manual-custom-time" step="1800"></label></div><button class="button manual-submit" type="submit" id="manual-submit">${h(manualSubmitLabel(serviceOf()))}</button></div>`, values => {
+      modal('Novo atendimento', `<div class="form-stack manual-form"><label>Nome de quem será atendido<input name="attendee" minlength="2" maxlength="120" required autocomplete="off"></label><label>Telefone com DDD<input name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="15" placeholder="(35) 99999-9999" required></label><fieldset class="manual-group"><legend>Barbeiro</legend><div class="professional-picker">${(data.professionals||[]).filter(pro => pro.active !== false).map(pro=>`<button type="button" class="professional-card ${state.professionalId===pro.id?'selected':''}" data-manual-professional="${h(pro.id)}" aria-pressed="${state.professionalId===pro.id}"><span class="professional-initial">${h(pro.name.slice(0,1))}</span><span><strong>${h(pro.name)}</strong><small>Barbeiro</small></span></button>`).join('')}</div></fieldset><fieldset class="manual-group"><legend>Serviço</legend><div class="manual-services">${catalog.map(sv => `<button type="button" class="manual-service" data-manual-service="${sv.id}" aria-pressed="${sv.id === state.serviceId}"><span class="manual-service-name">${h(sv.name)}<small>${sv.consultation ? 'valor combinado na hora' : `${sv.reserved_minutes} min reservados`}</small></span><strong>${sv.consultation ? 'sob consulta' : money(sv.price_cents)}</strong></button>`).join('')}</div></fieldset><div id="manual-consultation" hidden><p class="field-note">Serviço sob consulta: informe o valor e a duração combinados.</p><div class="manual-consultation-fields"><label>Valor combinado, em reais<input name="price" type="number" min="0" max="100000" step="0.01" inputmode="decimal"></label><label>Duração combinada, em minutos<input name="duration" type="number" min="15" max="480" step="15" inputmode="numeric"></label></div></div><div class="manual-group"><span class="manual-legend">Dia</span><label class="date-button manual-date"><span class="date-button-face">${icon('calendar')}<span id="manual-day-label">${h(dayText(state.day))}</span><span class="date-button-chevron" aria-hidden="true">${icon('back')}</span></span><input type="date" id="manual-date" aria-label="Escolher o dia" value="${state.day}"></label><div id="manual-past-warning"></div></div><div class="manual-group"><span class="manual-legend" id="manual-slots-legend">Horários livres</span><div id="manual-slots" aria-live="polite"></div><button type="button" class="text-button manual-custom-toggle" id="manual-custom-toggle" aria-expanded="false">Outro horário</button><label id="manual-custom" hidden>Horário do encaixe<input type="time" id="manual-custom-time" step="1800"></label></div><button class="button manual-submit" type="submit" id="manual-submit">${h(manualSubmitLabel(serviceOf()))}</button></div>`, values => {
         const service = serviceOf();
         if (!service) throw new Error('Escolha um serviço.');
         if (isPastDay(state.day, today) && state.pastConfirmedFor !== state.day) throw new Error('Esse dia já passou. Confirme no aviso para registrar mesmo assim, ou volte e troque o dia.');
@@ -450,7 +456,7 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
           // Sob consulta hoje: só horários que ainda vêm (anotação de hoje
           // cedo continua possível pelo "Outro horário").
           const nowTime = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
-          const times = gridTimes(state.day).filter(t => state.day !== today || isPastDay(state.day, today) || t > nowTime);
+          const times = gridTimes(state.day, service?.reserved_minutes || 40).filter(t => state.day !== today || isPastDay(state.day, today) || t > nowTime);
           renderSlots(times); return;
         }
         dialog.querySelector('#manual-slots').innerHTML = '<p class="manual-slots-empty" role="status">Buscando horários livres…</p>';
@@ -496,6 +502,87 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       priceInput.addEventListener('input', refreshSubmit);
       renderWarning();
       loadManualSlots();
+    });
+    const professionalForm = pro => {
+      modal(pro ? `Editar ${pro.name}` : 'Novo barbeiro', `<div class="form-stack"><label>Nome<input name="name" value="${h(pro?.name || '')}" required maxlength="120"></label><label>Comissão sobre o recebido, em %<input name="commission_percent" type="number" min="0" max="100" step="1" value="${pro?.commission_percent ?? 50}" required></label><label>E-mail Google do barbeiro (login dele)<input name="login_email" type="email" value="${h(pro?.login_email || '')}" placeholder="barbeiro@gmail.com" autocomplete="off"></label><p class="field-note">Com o e-mail cadastrado, ele entra com a conta Google dele e vê só a própria agenda e a própria comissão. Deixe vazio para não dar login.</p><label class="checkbox"><input name="active" type="checkbox"${pro?.active === false ? '' : ' checked'}> Barbeiro ativo (aparece para agendar)</label><button class="button" type="submit">Salvar barbeiro</button></div>`, values => act('adminProfessionalSave', { id: pro?.id, name: values.get('name'), commission_percent: Number(values.get('commission_percent')), login_email: values.get('login_email'), active: values.get('active') === 'on' }));
+    };
+    guarded('#professional-new', () => professionalForm(null));
+    guarded('[data-professional-edit]', el => professionalForm((data.professionals || []).find(x => x.id === el.dataset.professionalEdit)));
+    const commissionForm = async proId => {
+      const pro = (data.professionals || []).find(x => x.id === proId);
+      const monthStart = `${today.slice(0, 7)}-01`;
+      let report = null;
+      const load = async (from, to) => { report = (await api('adminCommission', { professional_id: proId, from, to })).report; };
+      await load(monthStart, today);
+      const renderReport = () => {
+        const box = document.querySelector('#commission-report');
+        if (!box || !report) return;
+        const pays = (report.payments || []).filter(x => x.from === report.from && x.to === report.to);
+        box.innerHTML = `<div class="month-metrics"><article><span>Recebido</span><strong>${money(report.received_cents)}</strong></article><article><span>Comissão (${report.professional.commission_percent}%)</span><strong>${money(report.commission_cents)}</strong></article><article><span>Já pago</span><strong>${money(report.paid_cents)}</strong></article><article><span>Saldo</span><strong>${money(report.balance_cents)}</strong></article></div>${report.entries.length ? `<details class="finance-expenses"><summary>Lançamentos (${report.entries.length})</summary>${report.entries.map(e => `<div class="management-row"><div><strong>${h(e.attendee)}</strong><p>${h(dayLabel(e.received_date))} · ${h(e.service_name)} · recebido ${money(e.received_cents)}</p></div><strong>${money(e.commission_cents)}</strong></div>`).join('')}</details>` : '<p>Nenhum recebimento no período.</p>'}${pays.length ? pays.map(x => `<div class="management-row"><div><strong>Pagamento registrado</strong><p>${h(dayLabel(x.date))} · ${h(methodLabels[x.method] || x.method)}${x.note ? ` · ${h(x.note)}` : ''}</p></div><div class="actions"><strong>${money(x.amount_cents)}</strong>${staffMode ? '' : `<button type="button" class="text-button danger" data-commission-pay-delete="${h(x.id)}">Excluir</button>`}</div></div>`).join('') : ''}`;
+        box.querySelectorAll('[data-commission-pay-delete]').forEach(el => el.onclick = async () => {
+          await api('adminCommissionPaymentDelete', { id: el.dataset.commissionPayDelete });
+          await load(report.from, report.to); renderReport(); toast('Pagamento de comissão excluído.');
+        });
+        const amount = document.querySelector('input[name="pay_amount"]');
+        if (amount && report.balance_cents > 0) amount.value = String(report.balance_cents / 100).replace('.', ',');
+      };
+      modal(`Fechamento de ${pro?.name || 'comissão'}`, `<div class="form-stack"><div class="manual-consultation-fields"><label>De<input type="date" name="from" value="${monthStart}" required></label><label>Até<input type="date" name="to" value="${today}" required></label></div><button type="button" class="button secondary" id="commission-load">Ver período</button><div id="commission-report"></div><button type="button" class="button secondary" id="commission-pdf">Exportar PDF do fechamento</button>${staffMode ? '' : `<div class="form-stack"><h3>Registrar pagamento da comissão</h3><label>Valor em reais<input name="pay_amount" type="text" inputmode="decimal" placeholder="0,00"></label><label>Forma<select name="pay_method">${methods}</select></label><label>Data do pagamento<input type="date" name="pay_date" value="${today}"></label><label>Observação (opcional)<input name="pay_note" maxlength="200"></label><p class="field-note">O pagamento entra como gasto de comissão na gestão.</p></div><button class="button" type="submit">Registrar pagamento</button>`}</div>`, async values => {
+        if (staffMode) return;
+        const result = await api('adminCommissionPay', { professional_id: proId, from: values.get('from'), to: values.get('to'), amount_cents: cents(values.get('pay_amount')), method: values.get('pay_method'), date: values.get('pay_date'), note: values.get('pay_note') });
+        toast(result.message || 'Comissão paga.');
+        await refresh();
+      });
+      const dialog = document.querySelector('#dialog');
+      renderReport();
+      dialog.querySelector('#commission-load').onclick = async () => {
+        try { await load(dialog.querySelector('input[name="from"]').value, dialog.querySelector('input[name="to"]').value); renderReport(); }
+        catch (e) { toast(e.message); }
+      };
+      dialog.querySelector('#commission-pdf').onclick = () => {
+        const bytes = commissionPdfBytes(report);
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        const link = document.createElement('a'); link.href = url; link.download = `comissao-${report.professional.id}-${report.from}-a-${report.to}.pdf`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast('PDF do fechamento gerado.');
+      };
+    };
+    guarded('[data-commission]', el => commissionForm(el.dataset.commission));
+    const exceptionForm = exception => {
+      const pros = (data.professionals || []).filter(pro => pro.active !== false);
+      modal(exception ? 'Editar feriado ou folga' : 'Programar feriado ou folga', `<div class="form-stack"><label>Dia<input type="date" name="date" value="${exception?.date || today}" required></label><label>Para quem<select name="professional_id"><option value="">Casa toda</option>${pros.map(pro => `<option value="${h(pro.id)}"${exception?.professional_id === pro.id ? ' selected' : ''}>Só ${h(pro.name)}</option>`).join('')}</select></label><label class="checkbox"><input name="closed" type="checkbox"${exception?.closed === false ? '' : ' checked'}> Fechado o dia todo</label><div class="manual-consultation-fields" id="exception-hours"><label>Abre às<input type="time" name="open" step="1800" value="${exception?.open || '09:00'}"></label><label>Fecha às<input type="time" name="close" step="1800" value="${exception?.close || '13:00'}"></label></div><label>Motivo (opcional)<input name="reason" maxlength="120" placeholder="Ex.: feriado, folga" value="${h(exception?.reason || '')}"></label><button class="button" type="submit">Salvar</button></div>`, values => act('adminExceptionSave', { id: exception?.id, date: values.get('date'), professional_id: values.get('professional_id') || null, closed: values.get('closed') === 'on', open: values.get('open'), close: values.get('close'), reason: values.get('reason') }));
+      const dialog = document.querySelector('#dialog');
+      const closedInput = dialog.querySelector('input[name="closed"]');
+      const sync = () => { dialog.querySelector('#exception-hours').hidden = closedInput.checked; };
+      closedInput.addEventListener('change', sync); sync();
+    };
+    guarded('#exception-new', () => exceptionForm(null));
+    guarded('[data-exception-edit]', el => exceptionForm((data.schedule_exceptions || []).find(e => e.id === el.dataset.exceptionEdit)));
+    guarded('[data-exception-delete]', el => modal('Remover esta exceção?', '<p>O horário normal volta a valer nesse dia.</p><button class="button danger-fill" type="submit">Remover exceção</button>', () => act('adminExceptionDelete', { id: el.dataset.exceptionDelete })));
+    const serviceForm = sv => {
+      modal(sv ? `Editar ${sv.name}` : 'Novo serviço', `<div class="form-stack"><label>Nome<input name="name" value="${h(sv?.name || '')}" required maxlength="120"></label><label class="checkbox"><input name="consultation" type="checkbox"${sv?.consultation ? ' checked' : ''}> Sob consulta (valor combinado na hora)</label><div id="service-fields"><label>Preço em reais<input name="price" type="text" inputmode="decimal" value="${sv?.price_cents != null ? String(sv.price_cents / 100).replace('.', ',') : ''}" placeholder="35"></label><label class="checkbox"><input name="price_from" type="checkbox"${sv?.price_from ? ' checked' : ''}> Preço é “a partir de”</label><div class="manual-consultation-fields"><label>Tempo reservado (min)<input name="reserved" type="number" min="5" max="480" step="5" value="${sv?.reserved_minutes || 40}"></label><label>Duração estimada (min)<input name="expected" type="number" min="5" max="480" step="5" value="${sv?.expected_minutes || 40}"></label></div></div><label class="checkbox"><input name="active" type="checkbox"${sv?.active === false ? '' : ' checked'}> Serviço ativo (aparece para agendar)</label><button class="button" type="submit">Salvar serviço</button></div>`, async values => {
+        await api('adminServiceSave', { id: sv?.id, name: values.get('name'), consultation: values.get('consultation') === 'on', price_cents: cents(values.get('price')), price_from: values.get('price_from') === 'on', reserved_minutes: Number(values.get('reserved')), expected_minutes: Number(values.get('expected')), active: values.get('active') === 'on' });
+        await refreshServices(); services = (await api('services')).services;
+        toast('Serviço salvo.'); await refresh();
+      });
+      const dialog = document.querySelector('#dialog');
+      const consultationInput = dialog.querySelector('input[name="consultation"]');
+      const sync = () => { dialog.querySelector('#service-fields').hidden = consultationInput.checked; };
+      consultationInput.addEventListener('change', sync); sync();
+    };
+    guarded('#service-new', () => serviceForm(null));
+    guarded('[data-service-edit]', el => serviceForm((data.services || []).find(sv => sv.id === Number(el.dataset.serviceEdit))));
+    guarded('#restore', () => {
+      modal('Restaurar backup', `<div class="form-stack"><p><strong>Isso substitui todos os dados atuais</strong> pelos do arquivo: agenda, clientes, pagamentos, gastos e equipe. Não tem volta, então exporte um backup antes se tiver dúvida.</p><label>Arquivo de backup (.json)<input type="file" name="backup_file" accept="application/json,.json" required></label><label>Para confirmar, digite o nome da barbearia<input name="confirm_name" autocomplete="off" required placeholder="${h(HOUSE.name)}"></label><button class="button danger-fill" type="submit">Restaurar e substituir tudo</button></div>`, async values => {
+        if ((values.get('confirm_name') || '').trim().toLowerCase() !== HOUSE.name.toLowerCase()) throw new Error(`Digite ${HOUSE.name} para confirmar a restauração.`);
+        const file = values.get('backup_file');
+        if (!file || !file.size) throw new Error('Escolha o arquivo de backup.');
+        if (file.size > 1048576) throw new Error('Arquivo maior que 1 MB: não é um backup desta agenda.');
+        let backup;
+        try { backup = JSON.parse(await file.text()); } catch { throw new Error('Arquivo inválido: não é um backup em JSON.'); }
+        const result = await api('restore', { backup, confirm: true });
+        toast(result.message || 'Backup restaurado.');
+        await refreshServices(); services = (await api('services')).services;
+        await refresh();
+      });
     });
     guarded('#block', () => modal('Bloquear um período', `<div class="form-stack"><label>Início<input name="start" type="datetime-local" value="${day}T09:00" required></label><label>Fim<input name="end" type="datetime-local" value="${day}T10:00" required></label><label>Motivo<input name="reason" required minlength="2" maxlength="120"></label><button class="button" type="submit">Bloquear período</button></div>`, values => act('block', { start: `${values.get('start')}:00-03:00`, end: `${values.get('end')}:00-03:00`, reason: values.get('reason') })));
 
@@ -606,10 +693,6 @@ export async function renderAdmin(root, { api, services, today, ownerName, refre
       bindCustomerDelete();
     });
     if (preserved?.search && searchInput) searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-    guarded('[data-service-edit]', el => {
-      const s = services.find(s => s.id === Number(el.dataset.serviceEdit));
-      modal('Editar serviço', `<div class="form-stack"><p>${h(s.name)}</p><label>Preço em reais<input name="price" type="number" step="0.01" min="0" max="100000" value="${s.price_cents / 100}" required></label><label>Tempo reservado (minutos)<input name="reserved" type="number" min="5" max="480" value="${s.reserved_minutes}" required></label><label>Duração estimada (minutos)<input name="expected" type="number" min="5" max="480" value="${s.expected_minutes}" required></label><button class="button" type="submit">Salvar serviço</button></div>`, async values => { await api('service', { id: s.id, price_cents: cents(values.get('price')), reserved_minutes: Number(values.get('reserved')), expected_minutes: Number(values.get('expected')) }); await refreshServices(); services = (await api('services')).services; await refresh(); toast('Serviço atualizado.'); });
-    });
     guarded('#backup', async () => {
       const backup = await api('backup');
       const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));

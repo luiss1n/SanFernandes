@@ -52,3 +52,19 @@ build (sem segredo):
 
 O Render não guarda segredo nenhum; a service role nunca sai do
 Supabase.
+
+## Configuração da casa, equipe e operação
+
+- `supabase/functions/barber/shared/house-config.js` é a fonte única
+  de nome, cidade, logo, endereço, WhatsApp, horários e catálogo
+  inicial: o front e o seed da função leem o mesmo arquivo. Preço,
+  comissão, equipe, serviços e feriados/folgas o dono edita no
+  painel; isso vive no estado, não no arquivo.
+- Login do barbeiro: no painel, Editar barbeiro → e-mail Google dele.
+  Ele entra e vê só a própria agenda e o fechamento da comissão.
+- Feriados e folgas: painel → "Feriados e folgas" (casa toda ou um
+  barbeiro, fechado ou horário especial).
+- Backup: exportar/restaurar pelo painel e rotina automática em
+  `scripts/README-backup.md`.
+- Headers de cache e segurança do Render: `RENDER-HEADERS.md`
+  (aplicar no Dashboard uma vez).

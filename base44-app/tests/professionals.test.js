@@ -16,8 +16,8 @@ const reserve = (s, pro, key, start = '2026-12-29T12:00:00.000Z') => dispatch(s,
 
 test('seed tem Diniz e Alemão com comissão padrão declarada', () => {
   assert.deepEqual(seed().professionals, [
-    { id: 'diniz', name: 'Diniz', commission_percent: 100, active: true },
-    { id: 'alemao', name: 'Alemão', commission_percent: 50, active: true },
+    { id: 'diniz', name: 'Diniz', commission_percent: 100, active: true, login_email: '' },
+    { id: 'alemao', name: 'Alemão', commission_percent: 50, active: true, login_email: '' },
   ]);
 });
 

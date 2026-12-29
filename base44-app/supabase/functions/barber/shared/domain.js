@@ -1,3 +1,5 @@
+import { HOUSE, openingForDay, minutesOf, lastStartFor } from './house-config.js';
+
 export class RuleError extends Error {
   constructor(message, status = 409) { super(message); this.status = status; }
 }
@@ -36,47 +38,47 @@ function horizon(now) {
 }
 export function seed() {
   return {
-    // Catálogo real da Diniz Barbearia (página pública no AppBarber,
-    // lida em 29/12/2026). Barba é "a partir de" R$ 35.
-    services: [
-      [1, 'Cabelo', 3500, 40, 40], [2, 'Barba', 3500, 40, 40, true],
-      [3, 'Corte e Barba', 6000, 80, 80], [4, 'Corte infantil', 3500, 40, 40],
-      [5, 'Corte simples (1 pente)', 2500, 40, 40], [6, 'Pezinho', 1500, 20, 20],
-      [7, 'Sobrancelha', 1500, 20, 20], [8, 'Selagem', 6000, 120, 120],
-      [9, 'Selagem + corte', 8500, 120, 120], [10, 'Selagem + corte + barba', 11000, 120, 120],
-    ].map(([id, name, price_cents, reserved_minutes, expected_minutes, price_from]) => ({ id, name, price_cents, reserved_minutes, expected_minutes, consultation: false, price_from: Boolean(price_from), active: true })),
-    // Percentuais provisórios para demonstração: o combinado real da
-    // casa ainda não foi confirmado. Dono 100%, Alemão 50%.
-    professionals: [
-      { id: 'diniz', name: 'Diniz', commission_percent: 100, active: true },
-      { id: 'alemao', name: 'Alemão', commission_percent: 50, active: true },
-    ],
-    customers: [], appointments: [], payments: [], expenses: [], incomes: [], requests: [], blocks: [], lunch: [], audit: [], notices: [],
+    services: HOUSE.services.map(sv => ({ ...sv, consultation: false, price_from: Boolean(sv.price_from), active: true })),
+    professionals: HOUSE.professionals.map(pro => ({ ...pro })),
+    customers: [], appointments: [], payments: [], expenses: [], incomes: [], requests: [], blocks: [],
+    schedule_exceptions: [], commission_payments: [], audit: [], notices: [],
   };
 }
-// Horário de funcionamento por dia da semana (0=domingo), lido da página
-// pública da Diniz: seg 13h-19h, ter-sex 9h-19h, sáb 8h-17h, dom fechado.
-// Último início é 30 min antes de fechar, na grade de 30 em 30.
-export const OPENING = { 0: null, 1: ['13:00', '18:30'], 2: ['09:00', '18:30'], 3: ['09:00', '18:30'], 4: ['09:00', '18:30'], 5: ['09:00', '18:30'], 6: ['08:00', '16:30'] };
-export function openingFor(day) {
-  return OPENING[new Date(`${day}T12:00:00Z`).getUTCDay()];
+// Funcionamento vem da configuração da casa (house-config.js):
+// [abre, fecha] por dia da semana. Último início = fecha menos a
+// duração do serviço, na grade de 30 em 30 — serviço longo não
+// termina depois do fechamento.
+export const OPENING = HOUSE.opening;
+export function openingFor(day) { return openingForDay(day); }
+// Exceção de horário (feriado/folga/horário especial): a do profissional
+// vence a da casa inteira (professional_id null) no mesmo dia.
+export function exceptionFor(s, day, professionalId) {
+  const list = Array.isArray(s.schedule_exceptions) ? s.schedule_exceptions : [];
+  return list.find(e => e.date === day && e.professional_id === professionalId)
+    || list.find(e => e.date === day && !e.professional_id)
+    || null;
+}
+export function effectiveOpening(s, day, professionalId = 'diniz') {
+  const exception = exceptionFor(s, day, professionalId);
+  if (exception) return exception.closed ? null : [exception.open, exception.close];
+  return openingFor(day);
 }
 function checkSlot(s, start, minutes, now, manual = false, exclude, allowPast = false, professionalId = 'diniz') {
   const day = dayOf(start), t = timeOf(start), n = new Date(start);
   const past = n <= now;
-  // Só o barbeiro anota atendimento que já aconteceu (registro de controle,
-  // com confirmação na tela). Cliente continua sem reservar no passado.
   if (past && !allowPast) fail('Esse horário já passou. Escolha outro horário.');
   if (!manual && day > horizon(now)) fail('Reservas online estão disponíveis para os próximos dois meses.');
-  const opening = openingFor(day);
-  if (!opening || !/^\d{2}:(00|30)$/.test(t) || n.getUTCSeconds() || n.getUTCMilliseconds() || t < opening[0] || t > opening[1]) fail('Escolha um horário dentro do funcionamento: segunda das 13h às 19h, terça a sexta das 9h às 19h, sábado das 8h às 17h.');
+  const opening = effectiveOpening(s, day, professionalId);
+  const lastStart = lastStartFor(opening, minutes);
+  if (!opening || !lastStart || !/^\d{2}:(00|30)$/.test(t) || n.getUTCSeconds() || n.getUTCMilliseconds() || t < opening[0] || t > lastStart) {
+    const exception = exceptionFor(s, day, professionalId);
+    if (exception?.closed) fail(`A barbearia não abre nesse dia${exception.reason ? ` (${exception.reason})` : ''}. Escolha outro dia.`);
+    fail(`Escolha um horário dentro do funcionamento: ${HOUSE.openingText}. O serviço precisa terminar antes de fechar.`);
+  }
   const end = new Date(n.getTime() + minutes * 60000).toISOString();
   for (const a of s.appointments) {
-    // No passado, concluído/falta também contam: anotar duas vezes o mesmo
-    // atendimento duplicaria o controle. No futuro, só ativo bloqueia.
     const blocking = past && allowPast ? a.status !== 'cancelled' : ACTIVE.includes(a.status);
     if (a.id === exclude || !blocking || (a.professional_id || 'diniz') !== professionalId || dayOf(a.start) !== day || a.start >= end || a.end <= start) continue;
-    // Tempo reservado bloqueia a grade; tempo estimado só gera aviso via warning().
     fail(past ? 'Já existe um atendimento nesse horário. Escolha outro horário.' : 'Esse horário acabou de ser ocupado. Escolha outro horário.');
   }
   if (s.blocks.some(b => (!b.professional_id || b.professional_id === professionalId) && b.start < end && b.end > start)) fail('Esse horário está bloqueado pelo barbeiro.');
@@ -147,11 +149,11 @@ function addDays(day, count) {
 // Próximos 7 dias a partir de hoje (não do dia selecionado no painel):
 // quantos atendimentos valem (confirmado/pendente/concluído) e quanto
 // somam. Cancelado e falta ficam fora da contagem e do previsto.
-function weekSummary(s, now) {
+function weekSummary(s, now, professionalId = null) {
   const today = dayOf(now);
   return Array.from({ length: 7 }, (_, i) => {
     const date = addDays(today, i);
-    const list = s.appointments.filter(a => dayOf(a.start) === date && ['confirmed', 'pending', 'completed'].includes(a.status));
+    const list = s.appointments.filter(a => dayOf(a.start) === date && ['confirmed', 'pending', 'completed'].includes(a.status) && (!professionalId || (a.professional_id || 'diniz') === professionalId));
     return { date, appointments_count: list.length, expected_cents: list.reduce((sum, a) => sum + a.price_cents, 0) };
   });
 }
@@ -192,7 +194,7 @@ function awayCustomers(s, now) {
 // 'supplier' ficam aceitas só para gasto antigo/backup não quebrar;
 // a tela oferece as oito primeiras. 'personal' é gasto pessoal tirado
 // do caixa e entra como gasto normalmente.
-export const EXPENSE_CATEGORIES = ['light', 'water', 'internet', 'blades', 'product', 'rent', 'personal', 'other', 'energy', 'supplier'];
+export const EXPENSE_CATEGORIES = ['light', 'water', 'internet', 'blades', 'product', 'rent', 'personal', 'commission', 'other', 'energy', 'supplier'];
 const lastDayOfMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 function expenseOccurrences(expense, fromDay, toDay) {
   if (!expense.recurring) return expense.date >= fromDay && expense.date <= toDay ? [expense.date] : [];
@@ -387,8 +389,61 @@ function change(s, a, action, start, now, admin) {
   return false;
 }
 
+// Fechamento de comissão por período: incide sobre o recebido
+// (payments pela data em que o dinheiro entrou) dos atendimentos do
+// profissional. Comissão por lançamento usa arredondamento acumulado
+// para a soma das linhas fechar com o total do período.
+export function commissionReport(s, professional, from, to) {
+  const mine = new Map(s.appointments.filter(a => (a.professional_id || 'diniz') === professional.id).map(a => [a.id, a]));
+  const entries = s.payments
+    .filter(pay => mine.has(pay.appointment_id) && dayOf(pay.received_at) >= from && dayOf(pay.received_at) <= to)
+    .sort((a, b) => a.received_at.localeCompare(b.received_at))
+    .map(pay => {
+      const a = mine.get(pay.appointment_id);
+      return { payment_id: pay.id, appointment_id: a.id, attendee: a.attendee, service_name: a.service_name, appointment_date: dayOf(a.start), received_date: dayOf(pay.received_at), method: pay.method, received_cents: pay.amount, commission_cents: 0 };
+    });
+  let received = 0, commissionSoFar = 0;
+  for (const entry of entries) {
+    received += entry.received_cents;
+    const target = Math.round(received * professional.commission_percent / 100);
+    entry.commission_cents = target - commissionSoFar;
+    commissionSoFar = target;
+  }
+  const payments = (Array.isArray(s.commission_payments) ? s.commission_payments : [])
+    .filter(x => x.professional_id === professional.id)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const paid_cents = payments.filter(x => x.from === from && x.to === to).reduce((sum, x) => sum + x.amount_cents, 0);
+  return {
+    professional: { id: professional.id, name: professional.name, commission_percent: professional.commission_percent },
+    from, to, entries,
+    received_cents: received,
+    commission_cents: commissionSoFar,
+    paid_cents,
+    balance_cents: commissionSoFar - paid_cents,
+    payments,
+  };
+}
+// Login individual do barbeiro: o dono cadastra o e-mail no painel e
+// só e-mail verificado pelo provedor casa com o cadastro. Sem senha
+// nova, sem metadado do cliente concedendo papel.
+export function professionalForUser(s, user) {
+  if (!user?.id || user.email_verified !== true || !user.email) return null;
+  const email = user.email.trim().toLowerCase();
+  return (Array.isArray(s.professionals) ? s.professionals : [])
+    .find(pro => pro.active && pro.login_email && pro.login_email.trim().toLowerCase() === email) || null;
+}
+const emailValue = value => {
+  const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail('Informe um e-mail válido para o login do barbeiro.', 400);
+  return email;
+};
+const timeValue = (value, label) => {
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):(00|30)$/.test(value)) fail(`Informe ${label} na grade de 30 minutos.`, 400);
+  return value;
+};
+
 function validateBackup(p) {
-  const keys = ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices'];
+  const keys = ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'audit', 'notices'];
   for (const k of keys) if (!Array.isArray(p[k])) fail('Backup inválido: lista ausente.', 400);
   if (!p.services.length) fail('Backup inválido: catálogo vazio.', 400);
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -411,11 +466,11 @@ function validateBackup(p) {
     if (typeof sv.consultation !== 'boolean' || typeof sv.active !== 'boolean') fail('Backup inválido: serviço incompleto.', 400);
   }
   noDuplicates(p.services, 'serviço');
-  const professionalIds = new Set(['diniz', 'alemao']);
+  const professionalIds = new Set(HOUSE.professionals.map(pro => pro.id));
   if (p.professionals !== undefined) {
     if (!Array.isArray(p.professionals) || !p.professionals.length) fail('Backup inválido: profissionais.', 400);
     for (const pro of p.professionals) {
-      if (!isObj(pro) || !isId(pro.id) || typeof pro.name !== 'string' || !pro.name.trim() || !Number.isSafeInteger(pro.commission_percent) || pro.commission_percent < 0 || pro.commission_percent > 100 || typeof pro.active !== 'boolean') fail('Backup inválido: profissional incompleto.', 400);
+      if (!isObj(pro) || !isId(pro.id) || typeof pro.name !== 'string' || !pro.name.trim() || !Number.isSafeInteger(pro.commission_percent) || pro.commission_percent < 0 || pro.commission_percent > 100 || typeof pro.active !== 'boolean' || (pro.login_email !== undefined && typeof pro.login_email !== 'string')) fail('Backup inválido: profissional incompleto.', 400);
     }
     noDuplicates(p.professionals, 'profissional');
     professionalIds.clear(); for (const pro of p.professionals) professionalIds.add(pro.id);
@@ -465,7 +520,25 @@ function validateBackup(p) {
     if (!isId(b.id) || !isInstant(b.start) || !isInstant(b.end) || Date.parse(b.start) >= Date.parse(b.end) || typeof b.reason !== 'string' || !b.reason.trim()) fail('Backup inválido: bloqueio incompleto.', 400);
   }
   noDuplicates(p.blocks, 'bloqueio');
-  for (const d of p.lunch) if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) fail('Backup inválido: almoço.', 400);
+  if (p.lunch !== undefined && !Array.isArray(p.lunch)) fail('Backup inválido: almoço.', 400); // resíduo antigo, ignorado
+  if (p.schedule_exceptions !== undefined) {
+    if (!Array.isArray(p.schedule_exceptions)) fail('Backup inválido: exceções de horário.', 400);
+    for (const e of p.schedule_exceptions) {
+      if (!isObj(e) || !isId(e.id) || typeof e.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || typeof e.closed !== 'boolean' || typeof e.reason !== 'string') fail('Backup inválido: exceção de horário incompleta.', 400);
+      if (e.professional_id !== null && e.professional_id !== undefined && !professionalIds.has(e.professional_id)) fail('Backup inválido: exceção sem profissional válido.', 400);
+      if (!e.closed && (typeof e.open !== 'string' || typeof e.close !== 'string' || e.close <= e.open)) fail('Backup inválido: horário especial da exceção.', 400);
+    }
+    noDuplicates(p.schedule_exceptions, 'exceção de horário');
+  }
+  if (p.commission_payments !== undefined) {
+    if (!Array.isArray(p.commission_payments)) fail('Backup inválido: pagamentos de comissão.', 400);
+    for (const x of p.commission_payments) {
+      if (!isObj(x) || !isId(x.id) || !professionalIds.has(x.professional_id) || !Number.isSafeInteger(x.amount_cents) || x.amount_cents <= 0) fail('Backup inválido: pagamento de comissão incompleto.', 400);
+      if (!['pix', 'cash', 'card'].includes(x.method) || typeof x.note !== 'string') fail('Backup inválido: pagamento de comissão incompleto.', 400);
+      for (const k of ['from', 'to', 'date']) if (typeof x[k] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x[k])) fail('Backup inválido: data de comissão.', 400);
+    }
+    noDuplicates(p.commission_payments, 'pagamento de comissão');
+  }
   for (const e of p.audit) {
     if (!isObj(e)) fail('Backup inválido: registro de auditoria inválido.', 400);
     if (!isId(e.id) || !isId(e.actor) || typeof e.action !== 'string' || !e.action || typeof e.entity !== 'string' || !e.entity || !isInstant(e.at)) fail('Backup inválido: registro de auditoria incompleto.', 400);
@@ -515,7 +588,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   const requireLogin = () => { if (!user?.id) fail('Você precisa entrar na conta para continuar.', 401); };
   const requireAdmin = () => { requireLogin(); if (!admin) fail('Acesso exclusivo do barbeiro.', 403); };
   const requireCustomer = () => { requireLogin(); if (!customer) fail('Complete seu nome e telefone para reservar.', 422); return customer; };
-  const appointment = id => { const a = s.appointments.find(a => a.id === id); if (!a || (!admin && a.customer_id !== user?.id)) fail('Agendamento não encontrado.', 404); return a; };
+  const appointment = id => { const a = s.appointments.find(a => a.id === id); if (!a || (!admin && !(staffPro && (a.professional_id || 'diniz') === staffPro.id) && a.customer_id !== user?.id)) fail('Agendamento não encontrado.', 404); return a; };
   // A5: a auto-confirmação era só visual em visible(); o status gravado
   // ficava 'pending' e o barbeiro não conseguia aprovar/recusar. Normaliza
   // no início de cada chamada: pendente com início já passado vira
@@ -526,12 +599,17 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   if (!Array.isArray(s.expenses)) { s.expenses = []; normalized = true; }
   if (!Array.isArray(s.incomes)) { s.incomes = []; normalized = true; }
   if (!Array.isArray(s.professionals) || !s.professionals.length) { s.professionals = seed().professionals; normalized = true; }
-  for (const a of s.appointments) if (!a.professional_id) { a.professional_id = 'diniz'; a.professional_name = 'Diniz'; normalized = true; }
+  if (!Array.isArray(s.schedule_exceptions)) { s.schedule_exceptions = []; normalized = true; }
+  if (!Array.isArray(s.commission_payments)) { s.commission_payments = []; normalized = true; }
+  if ('lunch' in s) { delete s.lunch; normalized = true; }
+  for (const pro of s.professionals) if (typeof pro.login_email !== 'string') { pro.login_email = ''; normalized = true; }
+  const staffPro = admin ? null : professionalForUser(s, user);
+  for (const a of s.appointments) if (!a.professional_id) { a.professional_id = HOUSE.professionals[0].id; a.professional_name = HOUSE.professionals[0].name; normalized = true; }
   for (const a of s.appointments) {
     if (a.status === 'pending' && Date.parse(a.start) <= now.getTime()) { a.status = 'confirmed'; a.revision++; normalized = true; }
   }
 
-  if (action === 'session') return result({ user: user ? { id: user.id, email: user.email, name: user.full_name, admin } : null, customer: customer || null, today: dayOf(now), horizon: horizon(now) });
+  if (action === 'session') return result({ user: user ? { id: user.id, email: user.email, name: user.full_name, admin, professional: staffPro ? { id: staffPro.id, name: staffPro.name } : null } : null, customer: staffPro ? null : customer || null, today: dayOf(now), horizon: horizon(now) });
   if (action === 'services') return result({ services: s.services.filter(x => x.active), professionals: s.professionals.filter(x => x.active) });
   if (action === 'availability') {
     const day = date(data.date);
@@ -542,8 +620,9 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     if (!professional) fail('Escolha um barbeiro disponível.', 404);
     const duration = original ? (Date.parse(original.end) - Date.parse(original.start)) / 60000 : service.reserved_minutes;
     const slots = [];
-    const opening = openingFor(day);
-    if (!service.consultation && opening) for (let mins = Number(opening[0].slice(0, 2)) * 60 + Number(opening[0].slice(3)); mins <= Number(opening[1].slice(0, 2)) * 60 + Number(opening[1].slice(3)); mins += 30) {
+    const opening = effectiveOpening(s, day, professional.id);
+    const lastStart = lastStartFor(opening, duration);
+    if (!service.consultation && opening && lastStart) for (let mins = minutesOf(opening[0]); mins <= minutesOf(lastStart); mins += 30) {
       const t = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
       const start = instant(`${day}T${t}:00-03:00`);
       try { checkSlot(s, start, duration, now, false, original?.id, false, professional.id); slots.push({ start, time: t, warning: warning(s, start, original?.id, professional.id) }); }
@@ -551,7 +630,10 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     }
     return result({ slots, professional });
   }
-  if (action.startsWith('admin') || ['service', 'payment', 'block', 'unblock', 'lunch', 'decide', 'customerBlock', 'customerDelete', 'backup', 'restore'].includes(action)) requireAdmin();
+  const STAFF_ACTIONS = ['adminAgenda', 'adminReserve', 'adminChange', 'adminCommission'];
+  if (action.startsWith('admin') && !(staffPro && STAFF_ACTIONS.includes(action))) requireAdmin();
+  if (['service', 'block', 'unblock', 'customerBlock', 'customerDelete', 'backup', 'restore'].includes(action)) requireAdmin();
+  if (staffPro && ['profile', 'history', 'reserve', 'change'].includes(action)) fail('Esta conta é do barbeiro: use o painel da sua agenda.', 403);
   if (action === 'profile') {
     requireLogin();
     const name = text(data.name, 'seu nome'), number = phone(data.phone);
@@ -584,7 +666,8 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
       : requireCustomer();
     if (c?.blocked) fail('Entre em contato com o barbeiro para agendar.', 403);
     const attendee = text(data.attendee || c?.name, 'o nome de quem será atendido');
-    const professional = s.professionals.find(x => x.id === (data.professional_id || 'diniz') && x.active);
+    if (staffPro && data.professional_id && data.professional_id !== staffPro.id) fail('Você só lança atendimento na sua própria agenda.', 403);
+    const professional = s.professionals.find(x => x.id === (staffPro ? staffPro.id : data.professional_id || 'diniz') && x.active);
     if (!professional) fail('Escolha um barbeiro disponível.', 404);
     const existing = s.appointments.find(a => a.request_key === key && a.created_by === user.id);
     if (existing) {
@@ -601,6 +684,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   }
   if (action === 'change' || action === 'adminChange') {
     requireLogin(); const a = appointment(data.id);
+    if (staffPro && !['complete', 'no_show', 'reopen', 'approve', 'refuse', 'cancel'].includes(data.action)) fail('Na sua agenda você conclui, marca falta, aprova ou cancela atendimentos.', 403);
     if (action === 'change' || ['cancel', 'reschedule'].includes(data.action)) {
       const requested = change(s, a, data.action, data.start, now, action === 'adminChange');
       event(s, user, requested ? 'requestChange' : data.action, a.id, now);
@@ -631,6 +715,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     return changed({ appointment: visible(s, a, now) });
   }
   if (action === 'payment') {
+    requireLogin(); if (!admin && !staffPro) fail('Acesso exclusivo do barbeiro.', 403);
     const a = appointment(data.id), amount = int(data.amount, -10000000), reason = typeof data.reason === 'string' ? data.reason.trim() : '';
     const key = text(data.request_key, 'a identificação do pagamento', 8, 100);
     if (!amount || !['pix', 'cash', 'card'].includes(data.method) || reason.length > 200) fail('Informe valor e forma de pagamento válidos.', 400);
@@ -646,23 +731,123 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
   }
   if (action === 'adminAgenda') {
     const day = date(data.date);
-    const appointments = s.appointments.filter(a => dayOf(a.start) === day).sort((a, b) => a.start.localeCompare(b.start)).map(a => visible(s, a, now));
-    const payments = s.payments.filter(p => dayOf(p.received_at) === day);
-    const dayIncomes = (Array.isArray(s.incomes) ? s.incomes : []).filter(i => i.date === day);
+    const own = a => !staffPro || (a.professional_id || 'diniz') === staffPro.id;
+    const appointments = s.appointments.filter(a => dayOf(a.start) === day && own(a)).sort((a, b) => a.start.localeCompare(b.start)).map(a => visible(s, a, now));
+    const ownIds = new Set(s.appointments.filter(own).map(a => a.id));
+    const payments = s.payments.filter(p => dayOf(p.received_at) === day && (!staffPro || ownIds.has(p.appointment_id)));
+    const dayIncomes = staffPro ? [] : (Array.isArray(s.incomes) ? s.incomes : []).filter(i => i.date === day);
     const day_by_method = { pix: 0, cash: 0, card: 0 };
     for (const p of payments) if (p.method in day_by_method) day_by_method[p.method] += p.amount;
     for (const i of dayIncomes) if (i.method in day_by_method) day_by_method[i.method] += i.amount_cents;
-    return result({ appointments, blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day), requests: s.requests.filter(r => r.status === 'pending').map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })), lunch_unlocked: s.lunch.includes(day), received_cents: payments.reduce((sum, p) => sum + p.amount, 0) + dayIncomes.reduce((sum, i) => sum + i.amount_cents, 0), due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0), day_by_method, week: weekSummary(s, now), away_customers: awayCustomers(s, now), month: monthSummary(s, day), finance: financeSummary(s, day, now), customers: s.customers, services: s.services, professionals: professionalSummary(s, day) });
+    const exceptions = [...s.schedule_exceptions]
+      .filter(e => e.date >= addDays(dayOf(now), -7) && (!staffPro || !e.professional_id || e.professional_id === staffPro.id))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    const base = {
+      appointments,
+      blocks: s.blocks.filter(b => dayOf(b.start) <= day && dayOf(b.end) >= day && (!staffPro || !b.professional_id || b.professional_id === staffPro.id)),
+      requests: s.requests.filter(r => r.status === 'pending' && ownIds.has(r.appointment_id)).map(r => ({ ...r, appointment: visible(s, appointment(r.appointment_id), now) })),
+      received_cents: payments.reduce((sum, p) => sum + p.amount, 0) + dayIncomes.reduce((sum, i) => sum + i.amount_cents, 0),
+      due_cents: appointments.filter(a => a.status === 'completed').reduce((sum, a) => sum + Math.max(0, a.price_cents - a.paid_cents), 0),
+      day_by_method,
+      week: weekSummary(s, now, staffPro?.id || null),
+      services: s.services,
+      professionals: professionalSummary(s, day).filter(pro => !staffPro || pro.id === staffPro.id),
+      schedule_exceptions: exceptions,
+      staff: staffPro ? { id: staffPro.id, name: staffPro.name } : null,
+    };
+    if (staffPro) return result({ ...base, away_customers: null, month: null, finance: null, customers: [] });
+    return result({ ...base, away_customers: awayCustomers(s, now), month: monthSummary(s, day), finance: financeSummary(s, day, now), customers: s.customers });
   }
   if (action === 'adminProfessionalSave') {
-    const pro = s.professionals.find(x => x.id === data.id);
-    if (!pro) fail('Profissional não encontrado.', 404);
-    pro.name = text(data.name, 'o nome do profissional');
-    pro.commission_percent = int(data.commission_percent, 0, 100);
-    if (typeof data.active === 'boolean') pro.active = data.active;
-    for (const a of s.appointments) if (a.professional_id === pro.id) a.professional_name = pro.name;
+    const name = text(data.name, 'o nome do profissional');
+    const commission_percent = int(data.commission_percent, 0, 100);
+    const login_email = emailValue(data.login_email || '');
+    if (login_email && login_email === (user.email || '').toLowerCase()) fail('O login do barbeiro precisa ser diferente do login do dono.', 400);
+    if (login_email && s.professionals.some(x => x.id !== data.id && x.login_email === login_email)) fail('Esse e-mail já é o login de outro barbeiro.', 409);
+    let pro = data.id ? s.professionals.find(x => x.id === data.id) : null;
+    if (data.id && !pro) fail('Profissional não encontrado.', 404);
+    const active = typeof data.active === 'boolean' ? data.active : pro?.active !== false;
+    if (pro && pro.active && !active) {
+      const future = s.appointments.filter(a => (a.professional_id || 'diniz') === pro.id && ACTIVE.includes(a.status) && Date.parse(a.end) > now.getTime());
+      if (future.length) fail(`Resolva os ${future.length} atendimentos futuros de ${pro.name} antes de desativar.`);
+      if (s.professionals.filter(x => x.active).length <= 1) fail('A casa precisa de pelo menos um barbeiro ativo.');
+    }
+    if (!pro) {
+      const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'barbeiro';
+      let id = slug, n = 2;
+      while (s.professionals.some(x => x.id === id)) id = `${slug}-${n++}`;
+      pro = { id, name, commission_percent, active, login_email };
+      s.professionals.push(pro);
+    } else {
+      Object.assign(pro, { name, commission_percent, active, login_email });
+      // Histórico mantém o nome gravado; agenda viva acompanha a troca.
+      for (const a of s.appointments) if (a.professional_id === pro.id && ACTIVE.includes(a.status)) a.professional_name = pro.name;
+    }
     event(s, user, action, pro.id, now);
-    return changed({ message: 'Profissional atualizado.', professional: pro });
+    return changed({ message: 'Profissional salvo.', professional: pro });
+  }
+  if (action === 'adminExceptionSave') {
+    const exceptionDate = date(data.date);
+    const professional_id = data.professional_id || null;
+    if (professional_id && !s.professionals.some(x => x.id === professional_id)) fail('Profissional não encontrado.', 404);
+    if (typeof data.closed !== 'boolean') fail('Informe se a casa fecha nesse dia.', 400);
+    const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
+    if (reason.length > 120) fail('Motivo muito longo.', 400);
+    const open = data.closed ? null : timeValue(data.open, 'o horário de abertura');
+    const close = data.closed ? null : timeValue(data.close, 'o horário de fechamento');
+    if (!data.closed && close <= open) fail('O fechamento precisa ser depois da abertura.', 400);
+    // Não esconde atendimento vivo: exceção que deixa reserva fora do
+    // horário é recusada até o dono resolver com o cliente.
+    const conflicts = s.appointments.filter(a => ACTIVE.includes(a.status) && dayOf(a.start) === exceptionDate
+      && (!professional_id || (a.professional_id || 'diniz') === professional_id)
+      && (data.closed || timeOf(a.start) < open || timeOf(a.end) > close));
+    if (conflicts.length) fail(`Resolva os ${conflicts.length} atendimentos desse dia antes de mudar o horário.`);
+    let exception = data.id ? s.schedule_exceptions.find(e => e.id === data.id) : null;
+    if (data.id && !exception) fail('Exceção não encontrada.', 404);
+    if (!exception) exception = s.schedule_exceptions.find(e => e.date === exceptionDate && (e.professional_id || null) === professional_id) || null;
+    if (exception) Object.assign(exception, { date: exceptionDate, professional_id, closed: data.closed, open, close, reason });
+    else { exception = { id: uid(), date: exceptionDate, professional_id, closed: data.closed, open, close, reason }; s.schedule_exceptions.push(exception); }
+    event(s, user, action, exception.id, now);
+    return changed({ message: data.closed ? 'Dia fechado na agenda.' : 'Horário especial salvo.', exception });
+  }
+  if (action === 'adminExceptionDelete') {
+    if (!s.schedule_exceptions.some(e => e.id === data.id)) fail('Exceção não encontrada.', 404);
+    s.schedule_exceptions = s.schedule_exceptions.filter(e => e.id !== data.id);
+    event(s, user, action, data.id, now);
+    return changed({ message: 'Exceção removida. Horário normal de volta.' });
+  }
+  if (action === 'adminCommission') {
+    const from = date(data.from), to = date(data.to);
+    if (to < from) fail('O fim do período precisa ser depois do início.', 400);
+    const pro = staffPro || s.professionals.find(x => x.id === data.professional_id);
+    if (!pro) fail('Profissional não encontrado.', 404);
+    return result({ report: commissionReport(s, pro, from, to) });
+  }
+  if (action === 'adminCommissionPay') {
+    const pro = s.professionals.find(x => x.id === data.professional_id);
+    if (!pro) fail('Profissional não encontrado.', 404);
+    const from = date(data.from), to = date(data.to), payDate = date(data.date);
+    if (to < from) fail('O fim do período precisa ser depois do início.', 400);
+    const amount_cents = int(data.amount_cents, 1);
+    if (!['pix', 'cash', 'card'].includes(data.method)) fail('Escolha a forma de pagamento.', 400);
+    const note = typeof data.note === 'string' ? data.note.trim() : '';
+    if (note.length > 200) fail('Observação muito longa.', 400);
+    const report = commissionReport(s, pro, from, to);
+    if (amount_cents > report.balance_cents) fail(`O saldo de comissão do período é ${report.balance_cents} centavos. Confira o valor.`);
+    const expense = { id: uid(), amount_cents, category: 'commission', date: payDate, note: note || `Comissão de ${pro.name}`, recurring: false, commitment: false, paid_occurrences: [] };
+    s.expenses.push(expense);
+    const payment = { id: uid(), professional_id: pro.id, from, to, amount_cents, method: data.method, date: payDate, note, expense_id: expense.id };
+    s.commission_payments.push(payment);
+    event(s, user, action, payment.id, now);
+    return changed({ message: 'Comissão paga e lançada na gestão.', payment, report: commissionReport(s, pro, from, to) });
+  }
+  if (action === 'adminCommissionPaymentDelete') {
+    const payment = s.commission_payments.find(x => x.id === data.id);
+    if (!payment) fail('Pagamento de comissão não encontrado.', 404);
+    s.commission_payments = s.commission_payments.filter(x => x.id !== data.id);
+    if (payment.expense_id) s.expenses = s.expenses.filter(e => e.id !== payment.expense_id);
+    event(s, user, action, data.id, now);
+    return changed({ message: 'Pagamento de comissão excluído.' });
   }
   if (action === 'adminExpenseSave') {
     const amount_cents = int(data.amount_cents, 1);
@@ -742,6 +927,7 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     return changed({ message: 'Pagamento excluído.' });
   }
   if (action === 'decide') {
+    requireLogin(); if (!admin && !staffPro) fail('Acesso exclusivo do barbeiro.', 403);
     const r = s.requests.find(r => r.id === data.id && r.status === 'pending');
     if (!r || typeof data.approve !== 'boolean') fail('Pedido não encontrado ou decisão inválida.', 404);
     const a = appointment(r.appointment_id);
@@ -765,25 +951,37 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     s.blocks = s.blocks.filter(b => b.id !== data.id); event(s, user, action, data.id, now);
     return changed({ message: 'Horário liberado.' });
   }
-  if (action === 'lunch') {
-    const day = date(data.date);
-    if (typeof data.unlocked !== 'boolean') fail('Informe se deseja liberar o almoço.', 400);
-    if (!data.unlocked && s.appointments.some(a => ACTIVE.includes(a.status) && dayOf(a.start) === day && timeOf(a.start) === '11:30')) fail('Resolva o agendamento das 11h30 antes de bloquear.');
-    s.lunch = s.lunch.filter(d => d !== day); if (data.unlocked) s.lunch.push(day);
-    event(s, user, action, day, now); return changed({ message: 'Almoço atualizado.' });
-  }
-  if (action === 'service') {
-    const service = s.services.find(x => x.id === data.id && !x.consultation);
-    if (!service) fail('Serviço não encontrado.', 404);
-    const previousPrice = service.price_cents;
-    const reserved = int(data.reserved_minutes, 5, 480);
-    const expected = int(data.expected_minutes, 5, 480);
-    if (expected < reserved) fail('A duração estimada não pode ser menor que o tempo reservado.', 400);
-    Object.assign(service, { price_cents: int(data.price_cents), reserved_minutes: reserved, expected_minutes: expected });
-    if (previousPrice !== service.price_cents) for (const c of s.customers.filter(c => c.price_notices)) {
-      notify(s, { customer_id: c.id }, `O preço de ${service.name} foi atualizado. Reservas já feitas mantêm o valor combinado.`, now);
+  if (action === 'service' || action === 'adminServiceSave') {
+    let service = data.id ? s.services.find(x => x.id === data.id) : null;
+    if (data.id && !service) fail('Serviço não encontrado.', 404);
+    if (action === 'service' && service?.consultation) fail('Serviço não encontrado.', 404);
+    const name = data.name !== undefined ? text(data.name, 'o nome do serviço') : service?.name;
+    if (!name) fail('Informe o nome do serviço.', 400);
+    const consultation = typeof data.consultation === 'boolean' ? data.consultation : Boolean(service?.consultation);
+    const reserved = consultation ? null : int(data.reserved_minutes ?? service?.reserved_minutes, 5, 480);
+    const expected = consultation ? null : int(data.expected_minutes ?? service?.expected_minutes, 5, 480);
+    if (!consultation && expected < reserved) fail('A duração estimada não pode ser menor que o tempo reservado.', 400);
+    const price_cents = consultation ? null : int(data.price_cents ?? service?.price_cents);
+    const price_from = typeof data.price_from === 'boolean' ? data.price_from : Boolean(service?.price_from);
+    const active = typeof data.active === 'boolean' ? data.active : service?.active !== false;
+    if (service?.active && !active) {
+      const future = s.appointments.filter(a => a.service_id === service.id && ACTIVE.includes(a.status) && Date.parse(a.end) > now.getTime());
+      if (future.length) fail(`Resolva os ${future.length} atendimentos futuros de ${service.name} antes de desativar.`);
     }
-    event(s, user, action, data.id, now); return changed({ message: 'Serviço atualizado. Reservas existentes mantêm preço e duração.' });
+    const previousPrice = service?.price_cents;
+    if (!service) {
+      service = { id: Math.max(0, ...s.services.map(x => x.id)) + 1, name, price_cents, reserved_minutes: reserved, expected_minutes: expected, consultation, price_from, active };
+      s.services.push(service);
+    } else {
+      Object.assign(service, { name, price_cents, reserved_minutes: reserved, expected_minutes: expected, consultation, price_from, active });
+    }
+    if (previousPrice !== undefined && previousPrice !== null && previousPrice !== price_cents) {
+      for (const c of s.customers.filter(c => c.price_notices)) {
+        notify(s, { customer_id: c.id }, `O preço de ${service.name} foi atualizado. Reservas já feitas mantêm o valor combinado.`, now);
+      }
+    }
+    event(s, user, action, service.id, now);
+    return changed({ message: 'Serviço salvo. Reservas existentes mantêm preço e duração.', service });
   }
   if (action === 'customerBlock') {
     const c = s.customers.find(c => c.id === data.id);
@@ -839,9 +1037,12 @@ export function dispatch(s, user, action, data = {}, now = new Date()) {
     const payload = backup.payload;
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) fail('Backup inválido.', 400);
     validateBackup(payload);
-    const empty = ['customers', 'appointments', 'payments', 'expenses', 'incomes', 'requests', 'blocks', 'lunch', 'audit', 'notices'].every(k => Array.isArray(s[k]) && s[k].length === 0);
+    const empty = ['customers', 'appointments', 'payments', 'expenses', 'incomes', 'requests', 'blocks', 'schedule_exceptions', 'commission_payments', 'audit', 'notices'].every(k => Array.isArray(s[k]) && s[k].length === 0);
     if (!empty && data.confirm !== true) fail('A agenda atual não está vazia. Confirme a restauração para substituir os dados.', 409);
-    for (const key of ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'lunch', 'audit', 'notices']) s[key] = structuredClone(payload[key]);
+    for (const key of ['services', 'customers', 'appointments', 'payments', 'requests', 'blocks', 'audit', 'notices']) s[key] = structuredClone(payload[key]);
+    s.schedule_exceptions = structuredClone(payload.schedule_exceptions || []);
+    s.commission_payments = structuredClone(payload.commission_payments || []);
+    delete s.lunch;
     s.expenses = structuredClone(payload.expenses || []);
     s.incomes = structuredClone(payload.incomes || []);
     s.professionals = structuredClone(payload.professionals || seed().professionals);

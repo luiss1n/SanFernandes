@@ -52,13 +52,13 @@ test('botão final mostra o preço da tabela ou o valor combinado', () => {
 
 test('grade e agrupamento manhã/tarde dos horários tocáveis', () => {
   const times = gridTimes('2026-12-22'); // terça
-  assert.equal(times.length, 20);
+  assert.equal(times.length, 19); // 9h-18h: 40min termina até as 19h
   assert(times.includes('11:30'));
   assert.equal(times[0], '09:00');
-  assert.equal(times.at(-1), '18:30');
+  assert.equal(times.at(-1), '18:00');
   assert.equal(gridTimes('2026-12-21')[0], '13:00'); // segunda
   assert.equal(gridTimes('2026-12-19')[0], '08:00'); // sábado
-  assert.equal(gridTimes('2026-12-19').at(-1), '16:30');
+  assert.equal(gridTimes('2026-12-19').at(-1), '16:00');
   assert.deepEqual(gridTimes('2026-12-20'), []); // domingo
   const groups = groupTimes(['15:30', '09:00', '11:00', '15:30', '13:00']);
   assert.deepEqual(groups.map(g => [g.label, g.times]), [

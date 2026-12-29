@@ -23,3 +23,18 @@ export function checkRateLimit(key, limit, now = Date.now()) {
   return true;
 }
 export function resetRateLimits() { buckets.clear(); }
+
+// Toda ação que grava entra no limite apertado de escrita (30/min).
+// Prefixo admin cobre as ações novas do painel sem precisar lembrar de
+// listar cada uma; adminAgenda/adminCommission são leitura do painel.
+const WRITE_ACTIONS = new Set([
+  'reserve', 'adminReserve', 'change', 'adminChange', 'payment', 'profile',
+  'service', 'block', 'unblock', 'decide', 'customerBlock', 'customerDelete',
+  'backup', 'restore', 'setup',
+]);
+const READ_ADMIN_ACTIONS = new Set(['adminAgenda', 'adminCommission']);
+export function isWriteAction(action) {
+  if (typeof action !== 'string') return false;
+  if (READ_ADMIN_ACTIONS.has(action)) return false;
+  return WRITE_ACTIONS.has(action) || action.startsWith('admin');
+}
