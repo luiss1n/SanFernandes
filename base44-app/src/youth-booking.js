@@ -68,8 +68,7 @@ export function serviceTag(service) {
 
 export function serviceDetail(service) {
   const mins = Number(service?.expected_minutes) || 0;
-  const tag = serviceTag(service);
-  return [mins ? `${mins} min` : '', tag].filter(Boolean).join(' · ');
+  return mins ? `${mins} min` : '';
 }
 
 // Último corte guardado no aparelho para "de novo o de sempre".

@@ -14,7 +14,7 @@ export const icons = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   razor: '<path d="M3 17 14 6l4 3-8 8H5Z"/><path d="M10 17l8 3 3-3"/><circle cx="7" cy="16" r="1"/>',
   pole: '<rect x="8" y="4" width="8" height="16" rx="4"/><path d="m8 9 8-3M8 14l8-3M8 19l8-3"/>',
-  whatsapp: '<path d="M12 3a9 9 0 0 0-7.8 13.5L3 21l4.6-1.2A9 9 0 1 0 12 3Z"/><path d="M9 8.5c.3 2.8 3.7 6.2 6.5 6.5l1-2-2.8-1.2-1.2 1a6.4 6.4 0 0 1-2.3-2.3l1-1.2L10 6.5Z"/>',
+  whatsapp: '<path d="M380.9 97.1C339 55.1 283.2 32 223.9 32c-122.4 0-222 99.6-222 222 0 39.1 10.2 77.4 29.6 111L0 480l117.7-30.9c32.4 17.7 68.9 27 106.1 27h.1c122.3 0 224.1-99.6 224.1-222 0-59.3-25.2-115-67.1-157zm-157 341.6c-33.2 0-65.7-8.9-94-25.7l-6.7-4-69.8 18.3L72 359.2l-4.4-7c-18.5-29.4-28.2-63.3-28.2-98.2 0-101.7 82.8-184.5 184.6-184.5 49.3 0 95.6 19.2 130.4 54.1 34.8 34.9 56.2 81.2 56.1 130.5 0 101.8-84.9 184.6-186.6 184.6zm101.2-138.2c-5.5-2.8-32.8-16.2-37.9-18-5.1-1.9-8.8-2.8-12.5 2.8-3.7 5.6-14.3 18-17.6 21.8-3.2 3.7-6.5 5.2-12 2.4-32.6-16.3-54-29.1-75.5-66-5.7-9.8 5.7-9.1 16.3-30.3 1.8-3.7.9-6.9-.5-9.7-1.4-2.8-12.5-30.1-17.1-41.2-4.5-10.8-9.1-9.3-12.5-9.5-3.2-.2-6.9-.2-10.6-.2-3.7 0-9.7 1.4-14.8 7.4-5.1 6-19.4 22-19.4 53.6s19.9 62.2 22.6 66.1c2.8 3.7 39.1 59.7 94.8 83.8 35.2 15.2 49 16.5 66.6 14.1 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z"/>',
   share: '<path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5"/><path d="M6 12H5a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-1"/>',
   dots: '<circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/>',
   download: '<path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M4 19h16"/>',
@@ -24,7 +24,11 @@ export const icons = {
   bolt: '<path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z"/>',
   repeat: '<path d="m17 2 3 3-3 3"/><path d="M20 5H8a4 4 0 0 0-4 4v2"/><path d="m7 22-3-3 3-3"/><path d="M4 19h12a4 4 0 0 0 4-4v-2"/>',
 };
-export const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.scissors}</svg>`;
+// WhatsApp usa o glifo original da marca (preenchido, viewBox próprio);
+// os demais ícones são de traço no grid 24.
+export const icon = name => name === 'whatsapp'
+  ? `<svg viewBox="0 0 448 512" aria-hidden="true" fill="currentColor" stroke="none">${icons.whatsapp}</svg>`
+  : `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.scissors}</svg>`;
 let timer;
 export function toast(message) { const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('visible'); clearTimeout(timer); timer = setTimeout(() => el.classList.remove('visible'), 5000); }
 export function modal(title, body, onSubmit) {

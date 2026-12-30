@@ -8,6 +8,7 @@ import { HOUSE } from '../supabase/functions/barber/shared/house-config.js';
 
 const app = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const index = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const ui = fs.readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
 
 test('status da casa: aberto, abre hoje e abre amanhã no fuso de São Paulo', () => {
   // 30/12/2026 é quarta; 13:00Z = 10:00 em Lambari.
@@ -40,9 +41,9 @@ test('destaque de hoje é o Cabelo, não a variante mais barata', () => {
 });
 
 test('detalhe do serviço é curto e factual', () => {
-  assert.equal(serviceDetail({ name: 'Cabelo', expected_minutes: 40 }), '40 min · O clássico');
-  assert.equal(serviceDetail({ name: 'Pezinho', expected_minutes: 20 }), '20 min · Rapidinho');
-  assert.equal(serviceDetail({ name: 'Corte e Barba', expected_minutes: 80 }), '80 min · Completo');
+  assert.equal(serviceDetail({ name: 'Cabelo', expected_minutes: 40 }), '40 min');
+  assert.equal(serviceDetail({ name: 'Pezinho', expected_minutes: 20 }), '20 min');
+  assert.equal(serviceDetail({ name: 'Corte e Barba', expected_minutes: 80 }), '80 min');
 });
 
 test('último corte guardado só aceita ids válidos', () => {
@@ -76,4 +77,18 @@ test('fluxo jovem: um toque avança, contato à mão e saída do dia lotado', ()
   assert.match(index, /BarberShop/);
   assert.match(index, /og:title/);
   assert.match(index, /header-action whatsapp/);
+});
+
+test('primeira tela limpa: um WhatsApp no topo, sem chips nem hero', () => {
+  assert.equal((index.match(/wa\.me/g) || []).length, 1);
+  assert.doesNotMatch(app, /paga lá|trust-chip|quick-contact|youth-hero|preço na tela/);
+  assert.doesNotMatch(app, /Dúvida no visual/);
+  assert.match(app, /sr-only">Agende seu horário/);
+});
+
+test('tela inicial só com o necessário e WhatsApp original', () => {
+  assert.doesNotMatch(app, /today-note|01 \/ 03|Quem estiver livre primeiro|<small>Barbeiro<\/small>/);
+  assert.match(ui, /viewBox="0 0 448 512"/);
+  assert.match(index, /viewBox="0 0 448 512"/);
+  assert.doesNotMatch(ui + index, /M12 3a9 9 0 0 0-7\.8/);
 });

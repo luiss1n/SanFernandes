@@ -205,12 +205,10 @@
 .today-card{background:var(--ink);color:#fff;border-radius:16px;padding:24px 26px;margin-bottom:36px}
 .today-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .today-head h2{color:#fff}
-.today-head p{font-size:12px;color:#b9b9bd}
 .today-chips{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
 .today-chip{flex:1 1 96px;max-width:260px;min-height:54px;border-radius:11px;border:1px solid #3a3a3d;background:#222224;color:#fff;font-family:Space,sans-serif;font-size:17px;font-weight:600;transition:transform var(--fast) var(--ease),background var(--fast) var(--ease)}
 .today-chip:hover{background:var(--blue);border-color:var(--blue)}
 .today-chip:active{transform:scale(.98)}
-.today-note{font-size:11px;color:#b9b9bd;margin-top:16px;line-height:1.6}
 .skl{display:block;border-radius:10px;background:linear-gradient(100deg,#dddcd8 40%,#efeeea 50%,#dddcd8 60%);background-size:200% 100%;animation:skl-pulse 1.3s ease-in-out infinite}
 @keyframes skl-pulse{from{background-position:120% 0}to{background-position:-80% 0}}
 .today-skeleton{min-height:158px}
@@ -480,18 +478,11 @@ body.panel-dark .eyebrow{color:var(--gold-bright)}
 .header-action{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:var(--white);color:var(--ink)}
 .header-action svg{width:22px;height:22px}
 .header-action.whatsapp{background:#1faa55;border-color:#1faa55;color:#fff}
+svg[viewBox="0 0 448 512"]{fill:currentColor;stroke:none}
 .admin-exclusive .header-actions,.access-locked .header-actions{display:none}
 .header-note.is-open{color:#256b39;font-weight:700}
 .initial-skeleton{display:grid;gap:14px;max-width:620px}
 .skl-hero{height:88px}.skl-line-wide{height:18px;width:72%}.skl-card{height:150px;border-radius:16px}
-.youth-hero{margin-bottom:22px}
-.trust-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
-.trust-chip{display:inline-flex;align-items:center;min-height:34px;padding:7px 12px;border-radius:99px;border:1px solid var(--line);background:var(--white);font-size:12px;font-weight:700;color:var(--muted)}
-.trust-chip.is-open{border-color:#9fd0ab;background:#eaf5ec;color:#256b39}
-.quick-contact{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
-.quick-action{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:12px 16px;border-radius:99px;border:1px solid #cbbd9d;background:var(--white);font-size:13px;font-weight:800}
-.quick-action svg{width:20px;height:20px}
-.quick-action.whatsapp{background:#1faa55;border-color:#1faa55;color:#fff}
 .repeat-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px 18px;margin-bottom:16px;border-radius:16px;border:1px solid var(--gold);background:#17130d;color:#fff8ea}
 .repeat-card>span{flex:1;min-width:0}
 .repeat-card strong{display:block;font-size:15px}
@@ -525,11 +516,8 @@ body.panel-dark .eyebrow{color:var(--gold-bright)}
   .brand-logo{width:56px;height:56px}
   .header-note{display:none}
   main{padding-top:18px}
-  .youth-hero .eyebrow{font-size:10px;margin-bottom:10px}
-  .youth-hero h1{font-size:34px}
   .subtitle{font-size:14px;line-height:1.6;margin-top:12px;max-width:none}
-  .quick-action{flex:1;justify-content:center}
-  .today-card{padding:18px;margin-bottom:22px}
+    .today-card{padding:18px;margin-bottom:22px}
   .today-head h2{font-size:21px}
   .today-chip{min-height:60px}
   .flow-progress{margin-bottom:20px}
@@ -545,7 +533,7 @@ body.panel-dark .eyebrow{color:var(--gold-bright)}
   .consultation .button{width:100%;justify-content:center}
   .success-row{grid-template-columns:1fr 1fr}
 }
-@media(prefers-reduced-motion:reduce){.repeat-card,.quick-action{transition:none}}
+@media(prefers-reduced-motion:reduce){.repeat-card{transition:none}}
 @media(max-width:767px){
   /* Escolher serviço/horário avança sozinho: barra de Continuar só
      volta na confirmação, liberando a tela para as escolhas. */
