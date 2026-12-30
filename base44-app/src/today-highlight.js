@@ -13,6 +13,10 @@ const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300
 export function pickHighlightService(services) {
   const priced = (services || []).filter(s => s && !s.consultation && s.price_cents !== null && s.price_cents !== undefined);
   if (!priced.length) return null;
+  // O destaque é o corte principal da casa: "Cabelo"/"Corte de cabelo"
+  // antes de variantes baratas como "Corte simples (1 pente)".
+  const main = priced.find(s => ['cabelo', 'corte de cabelo'].includes(normalize(s.name).trim()));
+  if (main) return main;
   const simpleCuts = priced.filter(s => {
     const name = normalize(s.name);
     return name.includes('corte') && !name.includes('barba') && !name.includes('social');

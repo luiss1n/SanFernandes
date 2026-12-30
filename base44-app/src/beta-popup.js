@@ -18,8 +18,10 @@ export function detectPlatform(userAgent = '', maxTouchPoints = 0) {
 // teste dele e marcaria o popup como visto no aparelho errado), nem sobre
 // a página de privacidade, nem com o app já instalado (quem instalou não
 // precisa de boas-vindas nem de instrução de instalação).
-export function shouldShowBetaPopup({ seen = false, admin = false, preview = false, route = 'agendar', standalone = false } = {}) {
-  if (seen || admin || preview || standalone) return false;
+export function shouldShowBetaPopup({ seen = false, admin = false, preview = false, route = 'agendar', standalone = false, visits = 2 } = {}) {
+  // Primeira visita é para agendar, não para fechar popup: o convite
+  // de instalar aparece da segunda visita em diante.
+  if (seen || admin || preview || standalone || visits < 2) return false;
   return route === 'agendar';
 }
 

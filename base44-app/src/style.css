@@ -473,3 +473,83 @@ body.panel-dark .eyebrow{color:var(--gold-bright)}
   .professional-summary .actions{margin-left:56px;justify-content:flex-start}
   #commission-report .month-metrics{grid-template-columns:1fr 1fr}
 }
+
+/* Público jovem 30/12/2026: menos dobra, menos toque, contato à mão.
+   Identidade intacta: creme, preto da casa e dourado de acento. */
+.header-actions{display:flex;gap:8px;margin-left:auto}
+.header-action{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);background:var(--white);color:var(--ink)}
+.header-action svg{width:22px;height:22px}
+.header-action.whatsapp{background:#1faa55;border-color:#1faa55;color:#fff}
+.admin-exclusive .header-actions,.access-locked .header-actions{display:none}
+.header-note.is-open{color:#256b39;font-weight:700}
+.initial-skeleton{display:grid;gap:14px;max-width:620px}
+.skl-hero{height:88px}.skl-line-wide{height:18px;width:72%}.skl-card{height:150px;border-radius:16px}
+.youth-hero{margin-bottom:22px}
+.trust-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.trust-chip{display:inline-flex;align-items:center;min-height:34px;padding:7px 12px;border-radius:99px;border:1px solid var(--line);background:var(--white);font-size:12px;font-weight:700;color:var(--muted)}
+.trust-chip.is-open{border-color:#9fd0ab;background:#eaf5ec;color:#256b39}
+.quick-contact{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.quick-action{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:12px 16px;border-radius:99px;border:1px solid #cbbd9d;background:var(--white);font-size:13px;font-weight:800}
+.quick-action svg{width:20px;height:20px}
+.quick-action.whatsapp{background:#1faa55;border-color:#1faa55;color:#fff}
+.repeat-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:16px 18px;margin-bottom:16px;border-radius:16px;border:1px solid var(--gold);background:#17130d;color:#fff8ea}
+.repeat-card>span{flex:1;min-width:0}
+.repeat-card strong{display:block;font-size:15px}
+.repeat-card small{display:block;color:#d8cbb2;font-size:12px;margin-top:3px;line-height:1.5}
+.repeat-card svg{color:var(--gold-bright)}
+.professional-any{grid-column:1/-1}
+.professional-any .professional-initial svg{width:22px;height:22px}
+.service-heading{margin-top:26px}
+.today-chip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:8px}
+.today-chip strong{font-size:18px;line-height:1.1}
+.today-chip small{font-size:11px;color:var(--gold-bright);font-weight:700}
+.slot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:6px}
+.slot strong{font-size:16px;line-height:1.15}
+.slot small{font-size:11px;color:var(--muted);font-weight:700}
+.slot.selected small{color:var(--gold-bright)}
+.slot-empty{padding:28px 18px}
+.empty-actions{display:grid;gap:10px;margin-top:6px}
+.empty-actions .button{width:100%;justify-content:center}
+.success-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.success-row .button{width:100%;justify-content:center;padding-inline:10px}
+.countdown{display:flex;align-items:center;gap:7px;color:#6b551f!important;font-weight:800;font-size:13px!important;margin-top:8px}
+.countdown svg{width:17px;height:17px}
+.footer-contact a{text-decoration:underline;text-underline-offset:3px}
+.footer-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:18px}
+.footer-actions .footer-whatsapp{margin-top:0}
+.footer-action{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:12px 18px;border-radius:99px;border:1px solid #6b5836;background:transparent;color:#f5efe4;font-size:13px;font-weight:700}
+.footer-action svg{width:19px;height:19px;color:var(--gold-bright)}
+.footer-privacy a{display:inline-flex;align-items:center;min-height:44px;padding:8px}
+@media(max-width:767px){
+  .header{padding:10px 16px;gap:10px}
+  .brand-logo{width:56px;height:56px}
+  .header-note{display:none}
+  main{padding-top:18px}
+  .youth-hero .eyebrow{font-size:10px;margin-bottom:10px}
+  .youth-hero h1{font-size:34px}
+  .subtitle{font-size:14px;line-height:1.6;margin-top:12px;max-width:none}
+  .quick-action{flex:1;justify-content:center}
+  .today-card{padding:18px;margin-bottom:22px}
+  .today-head h2{font-size:21px}
+  .today-chip{min-height:60px}
+  .flow-progress{margin-bottom:20px}
+  .flow-progress button{font-size:12px;min-height:44px}
+  .professional-card{min-height:68px;padding:14px}
+  .professional-card strong{font-size:15px}
+  .professional-card small{font-size:12px}
+  .service-info>span{font-size:12px}
+  .glass-nav a{font-size:11px}
+  .booking-cta .button{font-size:13px;min-height:54px}
+  .mobile-total span{font-size:11px}
+  .consultation{flex-direction:column}
+  .consultation .button{width:100%;justify-content:center}
+  .success-row{grid-template-columns:1fr 1fr}
+}
+@media(prefers-reduced-motion:reduce){.repeat-card,.quick-action{transition:none}}
+@media(max-width:767px){
+  /* Escolher serviço/horário avança sozinho: barra de Continuar só
+     volta na confirmação, liberando a tela para as escolhas. */
+  .booking-summary{display:none}
+  body.has-booking-cta .booking-summary{display:block}
+}
+.footer-contact a{display:inline-flex;align-items:center;min-height:44px;padding:6px 2px}
