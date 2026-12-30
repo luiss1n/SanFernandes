@@ -93,3 +93,10 @@ test('resumo do mês é só do barbeiro', () => {
   assert.throws(() => agenda(s, '2026-12-11', client), /barbeiro/);
   assert.throws(() => agenda(s, '2026-12-11', null), /entrar/);
 });
+
+test('resumo do mês e gestão compartilham o botão Exportar PDF', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const adminJs = await readFile(new URL('../src/admin.js', import.meta.url), 'utf8');
+  assert.equal((adminJs.match(/data-finance-pdf>Exportar PDF/g) || []).length, 2);
+  assert.match(adminJs, /guarded\('\[data-finance-pdf\]'/);
+});
